@@ -1,5 +1,5 @@
 {
-  // Host-face project for the UI plugin: the Node half (index + invariant)
+  // Host-face project for the UI plugin: the Node half (index)
   // only. The browser half compiles as its own project (tsconfig.client.json)
   // after the host face's tsdown pass generated the typert Remote artifacts
   // it imports, so a clean checkout builds in order without stale lib/.
@@ -9,8 +9,7 @@
     "outDir": "lib/types"
   },
   "include": [
-    "src/index.ts",
-    "src/invariant.ts"
+    "src/index.ts"
   ],
   "references": [
     {

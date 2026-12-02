@@ -2,12 +2,10 @@
 /**
  * ui-billing plugin halves: the browser entry's dictionary and its three
  * session-scoped slot registrations against the real SlotRegistry (with fiber
- * teardown proving removal — HMR safety), the inert node entry, and the
- * invariant companion's ownership reservation.
+ * teardown proving removal — HMR safety), and the inert node entry.
  */
 import { Context, Service } from '@deepseek-ai/cordis'
 import { describe, expect, it, vi } from 'vitest'
-import InvariantRegistry from '@deepseek-ai/dsh-invariants'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 // The published client faces are DSH ModuleLoader bundles. The setup shim
 // (tests/module-loader.setup.ts) executes their factories and records the
@@ -24,7 +22,6 @@ import { BalanceBadge, type BalanceBadgeInjected } from '../src/client/BalanceBa
 import { SpendCard, type SpendCardInjected } from '../src/client/SpendCard.tsx'
 import { TurnCostAction, type TurnCostActionInjected } from '../src/client/TurnCostAction.tsx'
 import { apply as applyNode } from '../src/index.ts'
-import * as BillingInvariant from '../src/invariant.ts'
 import { en, NS, zh } from '../src/client/locales.ts'
 
 // Faces captured from the shimmed ModuleLoader registrations. SlotRegistry
@@ -374,18 +371,5 @@ describe('ui-billing node half', () => {
   it('contributes no host behavior', () => {
     // The node half exists only so the plugin appears in the Loader tree.
     expect(applyNode).not.toThrow()
-  })
-})
-
-describe('ui-billing invariant companion', () => {
-  it('reserves package ownership under its declared companion name', async () => {
-    const ctx = new Context()
-    await ctx.plugin(InvariantRegistry, { enabled: true })
-    const fiber = ctx.plugin(BillingInvariant)
-    await fiber.await()
-    expect(BillingInvariant.name).toBe('client-ui-billing-invariant')
-    expect(BillingInvariant.inject).toEqual(['invariants'])
-    expect(() => { (ctx.emit as (event: string) => void)('slots/changed') }).not.toThrow()
-    await fiber.dispose()
   })
 })
