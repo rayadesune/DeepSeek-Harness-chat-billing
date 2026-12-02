@@ -29,7 +29,7 @@ import { formatSpendSignificant } from "./format.js";
 import { BillingMarkIcon } from "./icons.js";
 import { spendBucketsOf } from "./spendBuckets.js";
 import { TURN_SETTLE_DEBOUNCE_MS } from "./useBillingData.js";
-import { MEASURE_STYLE, useCardDialog } from "./useCardDialog.js";
+import { useCardDialog } from "./useCardDialog.js";
 import css from './SpendCard.module.css';
 /**
  * The middot that separates the pill's two segments. It renders inside a
@@ -55,7 +55,7 @@ function Row({ label, value }) {
  * @returns the pill plus its portaled card, or null when there is nothing to show.
  */
 export function SpendCard({ sessionId, useSession, useProjection, getSessionSpend, getDelegatedSpend, t }) {
-    const { open, setOpen, rootRef, panelRef, pos } = useCardDialog();
+    const { open, setOpen, rootRef, panelRef, anchorName } = useCardDialog();
     const projected = useProjection('billingTodaySpend');
     // Fallback path only: with the projection composed, this state never fills.
     const [fallback, setFallback] = useState(null);
@@ -164,6 +164,6 @@ export function SpendCard({ sessionId, useSession, useProjection, getSessionSpen
         .filter(value => value !== undefined)
         .join(` ${DOT_SEPARATOR} `);
     const heading = formatSpendSignificant(buckets.total + delegatedTotal);
-    return (_jsx("div", { className: css.root, "data-spend-card": true, children: _jsxs("span", { ref: rootRef, className: css.anchor, children: [_jsxs("button", { type: "button", className: css.pill, "aria-haspopup": "dialog", "aria-expanded": open, "aria-label": t('card.aria', { amount: aria }), onClick: () => { setOpen(!open); }, children: [_jsx(BillingMarkIcon, { size: 14 }), _jsxs("span", { className: css.label, children: [ownText, delegatedText !== undefined && (_jsxs(_Fragment, { children: [_jsx("span", { className: css.sep, "aria-hidden": true, children: DOT_SEPARATOR }), delegatedText] }))] })] }), open && createPortal(_jsxs("div", { ref: panelRef, className: css.panel, role: "dialog", "aria-label": t('card.title'), style: pos ?? MEASURE_STYLE, children: [_jsxs("div", { className: css.title, children: [_jsxs("span", { className: css.titleLabel, children: [_jsx(BillingMarkIcon, { size: 14 }), t('card.title')] }), _jsx("span", { className: css.titleValue, children: heading })] }), _jsx("div", { className: css.titleRule, "aria-hidden": true }), _jsxs("dl", { className: css.details, "data-spend-buckets": true, children: [subAmount !== undefined && (_jsx(Row, { label: t('label.bucket.subagent'), value: subAmount })), _jsx(Row, { label: t('label.bucket.input'), value: formatSpendSignificant(buckets.uncachedInput) }), _jsx(Row, { label: t('label.bucket.cacheRead'), value: formatSpendSignificant(buckets.cacheRead) }), _jsx(Row, { label: t('label.bucket.output'), value: formatSpendSignificant(buckets.output) })] })] }), document.body)] }) }));
+    return (_jsx("div", { className: css.root, "data-spend-card": true, children: _jsxs("span", { ref: rootRef, className: css.anchor, style: { anchorName }, children: [_jsxs("button", { type: "button", className: css.pill, "aria-haspopup": "dialog", "aria-expanded": open, "aria-label": t('card.aria', { amount: aria }), onClick: () => { setOpen(!open); }, children: [_jsx(BillingMarkIcon, { size: 14 }), _jsxs("span", { className: css.label, children: [ownText, delegatedText !== undefined && (_jsxs(_Fragment, { children: [_jsx("span", { className: css.sep, "aria-hidden": true, children: DOT_SEPARATOR }), delegatedText] }))] })] }), open && createPortal(_jsxs("div", { ref: panelRef, className: css.panel, role: "dialog", "aria-label": t('card.title'), style: { positionAnchor: anchorName }, children: [_jsxs("div", { className: css.title, children: [_jsxs("span", { className: css.titleLabel, children: [_jsx(BillingMarkIcon, { size: 14 }), t('card.title')] }), _jsx("span", { className: css.titleValue, children: heading })] }), _jsx("div", { className: css.titleRule, "aria-hidden": true }), _jsxs("dl", { className: css.details, "data-spend-buckets": true, children: [subAmount !== undefined && (_jsx(Row, { label: t('label.bucket.subagent'), value: subAmount })), _jsx(Row, { label: t('label.bucket.input'), value: formatSpendSignificant(buckets.uncachedInput) }), _jsx(Row, { label: t('label.bucket.cacheRead'), value: formatSpendSignificant(buckets.cacheRead) }), _jsx(Row, { label: t('label.bucket.output'), value: formatSpendSignificant(buckets.output) })] })] }), document.body)] }) }));
 }
 //# sourceMappingURL=SpendCard.js.map

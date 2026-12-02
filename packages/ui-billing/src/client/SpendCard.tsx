@@ -37,7 +37,7 @@ import { BillingMarkIcon } from './icons.tsx'
 import { NS } from './locales.ts'
 import { spendBucketsOf } from './spendBuckets.ts'
 import { TURN_SETTLE_DEBOUNCE_MS } from './useBillingData.ts'
-import { MEASURE_STYLE, useCardDialog } from './useCardDialog.ts'
+import { useCardDialog } from './useCardDialog.ts'
 import css from './SpendCard.module.css'
 
 /**
@@ -96,7 +96,7 @@ function Row({ label, value }: { label: string; value: string }) {
  * @returns the pill plus its portaled card, or null when there is nothing to show.
  */
 export function SpendCard({ sessionId, useSession, useProjection, getSessionSpend, getDelegatedSpend, t }: SpendCardProps) {
-  const { open, setOpen, rootRef, panelRef, pos } = useCardDialog()
+  const { open, setOpen, rootRef, panelRef, anchorName } = useCardDialog()
   const projected = useProjection('billingTodaySpend')
   // Fallback path only: with the projection composed, this state never fills.
   const [fallback, setFallback] = useState<DeepSeekSessionSpend | null>(null)
@@ -215,7 +215,7 @@ export function SpendCard({ sessionId, useSession, useProjection, getSessionSpen
   const heading = formatSpendSignificant(buckets.total + delegatedTotal)
   return (
     <div className={css.root} data-spend-card>
-      <span ref={rootRef} className={css.anchor}>
+      <span ref={rootRef} className={css.anchor} style={{ anchorName }}>
         <button
           type="button"
           className={css.pill}
@@ -245,7 +245,7 @@ export function SpendCard({ sessionId, useSession, useProjection, getSessionSpen
             className={css.panel}
             role="dialog"
             aria-label={t('card.title')}
-            style={pos ?? MEASURE_STYLE}
+            style={{ positionAnchor: anchorName }}
           >
             <div className={css.title}>
               <span className={css.titleLabel}>

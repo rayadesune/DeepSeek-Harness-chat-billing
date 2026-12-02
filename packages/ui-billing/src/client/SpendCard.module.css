@@ -26,8 +26,8 @@
   line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px));
 }
 
-/* Dialog anchor: shrink-wraps the pill so the placement clamp measures the
-   pill instead of the row. */
+/* Dialog anchor: shrink-wraps the pill so the placement anchor resolves to
+   the pill instead of the row (the seat writes `anchorName` inline here). */
 .anchor {
   display: inline-flex;
   min-width: 0;
@@ -91,10 +91,13 @@
   }
 }
 
-/* Portaled card: fixed in the viewport, left/top supplied inline by the
-   anchored-position clamp, so it keeps its 12px viewport margin instead of
-   hanging off the trigger and clipping at the window edge. z 1100 layers it
-   above modal overlays, as the host's own stat dialogs do. */
+/* Portaled card: fixed in the viewport and placed against the pill through
+   CSS Anchor Positioning — DSH 0.2.2 removed `useAnchoredPosition`, and the
+   official stat dialogs moved to this same recipe (the seat writes
+   `positionAnchor` inline from the shared `anchorName`; the insets below
+   resolve against it, and the @position-try tasks flip or pin the panel when
+   the pill hugs an edge). z 1100 layers it above modal overlays, as the
+   host's own stat dialogs do. */
 .panel {
   position: fixed;
   z-index: 1100;
@@ -118,6 +121,52 @@
   line-height: 18px;
   color: var(--dsw-alias-label-secondary);
   cursor: default;
+  /* Placement: shrink between the viewport-top floor and 8px above the pill;
+     `place-self: end start` makes the bottom/left insets the operative edges
+     (the official stat-dialog recipe), and max-height keeps a tall card
+     inside the viewport with its own scroll. */
+  position-area: none;
+  top: max(12px, var(--dsh-frame-overlay-top, 12px));
+  bottom: max(12px, calc(anchor(top) + 8px));
+  left: max(12px, anchor(left));
+  right: 12px;
+  place-self: end start;
+  height: fit-content;
+  min-height: 0;
+  margin: 0;
+  max-height: calc(100dvh - 12px - max(12px, var(--dsh-frame-overlay-top, 12px)));
+  overflow: hidden auto;
+  position-try-fallbacks: --billing-spend-window, --billing-spend-opposite, --billing-spend-viewport;
+}
+
+/* Fallback tasks (official stat-dialog recipe): pin the full width above the
+   pill, flip below it, then fall back to a plain viewport inset. */
+@position-try --billing-spend-window {
+  position-area: none;
+  top: max(12px, var(--dsh-frame-overlay-top, 12px));
+  bottom: max(12px, calc(anchor(top) + 8px));
+  left: 12px;
+  right: 12px;
+  margin: 0;
+  align-self: safe end;
+  justify-self: safe end;
+}
+
+@position-try --billing-spend-opposite {
+  top: max(12px, calc(anchor(bottom) + 8px));
+  bottom: 12px;
+  align-self: start;
+}
+
+@position-try --billing-spend-viewport {
+  position-area: none;
+  top: max(12px, var(--dsh-frame-overlay-top, 12px));
+  bottom: 12px;
+  left: 12px;
+  right: 12px;
+  margin: 0;
+  align-self: safe start;
+  justify-self: safe end;
 }
 
 /* Heading row: the section name left, its headline amount right, both at the
