@@ -71,7 +71,8 @@ export interface TodaySpendScannerDeps {
     persistence?: () => ScannerPersistence | undefined;
     /** Resolves the session-projection registry at scan time (absent → events path). */
     projections?: () => {
-        stateOf(session: ScannerSession, key: typeof BILLING_UNIT_KEY): BillingUnitState | undefined;
+        /** Registry-level `stateOf` is deprecated and returns `unknown`; the scan narrows it. */
+        stateOf(session: ScannerSession, key: typeof BILLING_UNIT_KEY): unknown;
     } | undefined;
     /**
      * Resolves the projection cache at scan time (absent → detached fold for
@@ -79,7 +80,7 @@ export interface TodaySpendScannerDeps {
      * serves already-checkpointed wire rows without touching a session log.
      */
     projectionCache?: () => {
-        cachedSnapshot(header: ScannerPersistedHeader, inheritedEventCount: number, keys?: readonly string[]): {
+        cachedSnapshot(header: ScannerPersistedHeader, keys?: readonly string[]): {
             readonly asOfSeq: number;
             readonly values: Partial<Record<typeof BILLING_UNIT_KEY, BillingUnitState>>;
         } | undefined;

@@ -86,9 +86,6 @@ const billingUnitSchema = z.object({
 }).strict()
 
 declare module '@deepseek-ai/dsh-session-projection/types' {
-  interface SessionProjectionStateMap {
-    billingTodaySpend: BillingUnitState
-  }
   interface SessionProjectionMap {
     billingTodaySpend: BillingUnitState
   }

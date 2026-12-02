@@ -2092,7 +2092,7 @@ var TodaySpendScanner = class {
 		if (!seeded) {
 			const cache = projectionCache?.();
 			if (cache !== void 0) try {
-				const value = cache.cachedSnapshot(header, 0, [BILLING_UNIT_KEY])?.values[BILLING_UNIT_KEY];
+				const value = cache.cachedSnapshot(header, [BILLING_UNIT_KEY])?.values[BILLING_UNIT_KEY];
 				if (value !== void 0 && value.dayKey !== dayKey) return {
 					fold: value,
 					title: null
@@ -2538,9 +2538,15 @@ async function sessionEvents(ctx, sessionId) {
 	if (persistence !== void 0) try {
 		return await persistenceInspect(persistence, sessionId);
 	} catch (error) {
-		throw new LlmError(`llm-billing: session ${sessionId} not found`, "NOT_FOUND", { cause: error });
+		throw LlmError.fromFailure({
+			message: `llm-billing: session ${sessionId} not found`,
+			code: "NOT_FOUND"
+		}, { cause: error });
 	}
-	throw new LlmError(`llm-billing: session ${sessionId} not found`, "NOT_FOUND");
+	throw LlmError.fromFailure({
+		message: `llm-billing: session ${sessionId} not found`,
+		code: "NOT_FOUND"
+	});
 }
 /** Resolve the plugin's static facts once: endpoint, credential ref, pricing table. */
 function resolveFacts(ctx, config) {

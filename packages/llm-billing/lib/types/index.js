@@ -137,10 +137,10 @@ async function sessionEvents(ctx, sessionId) {
             return await persistenceInspect(persistence, sessionId);
         }
         catch (error) {
-            throw new LlmError(`llm-billing: session ${sessionId} not found`, 'NOT_FOUND', { cause: error });
+            throw LlmError.fromFailure({ message: `llm-billing: session ${sessionId} not found`, code: 'NOT_FOUND' }, { cause: error });
         }
     }
-    throw new LlmError(`llm-billing: session ${sessionId} not found`, 'NOT_FOUND');
+    throw LlmError.fromFailure({ message: `llm-billing: session ${sessionId} not found`, code: 'NOT_FOUND' });
 }
 /** Resolve the plugin's static facts once: endpoint, credential ref, pricing table. */
 function resolveFacts(ctx, config) {

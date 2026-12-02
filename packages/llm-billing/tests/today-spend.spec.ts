@@ -523,7 +523,7 @@ describe('TodaySpendScanner projection path', () => {
     // contributes nothing AND its log is never read.
     expect(spend.total).toBeCloseTo(2, 10)
     expect(cachedSnapshot).toHaveBeenCalledTimes(1)
-    expect(cachedSnapshot).toHaveBeenCalledWith({ id: 'cold-a', version: 3, createdAt: 1 }, 0, [BILLING_UNIT_KEY])
+    expect(cachedSnapshot).toHaveBeenCalledWith({ id: 'cold-a', version: 3, createdAt: 1 }, [BILLING_UNIT_KEY])
     expect(inspect).not.toHaveBeenCalled()
   })
 

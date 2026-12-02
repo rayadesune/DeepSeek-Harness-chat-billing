@@ -32,9 +32,6 @@ export declare const BILLING_UNIT_KEY = "billingTodaySpend";
  */
 export type BillingUnitState = BillingFoldState;
 declare module '@deepseek-ai/dsh-session-projection/types' {
-    interface SessionProjectionStateMap {
-        billingTodaySpend: BillingUnitState;
-    }
     interface SessionProjectionMap {
         billingTodaySpend: BillingUnitState;
     }

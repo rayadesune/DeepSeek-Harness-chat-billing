@@ -226,7 +226,7 @@ export class TodaySpendScanner {
             const cache = projectionCache?.();
             if (cache !== undefined) {
                 try {
-                    const value = cache.cachedSnapshot(header, 0, [BILLING_UNIT_KEY])?.values[BILLING_UNIT_KEY];
+                    const value = cache.cachedSnapshot(header, [BILLING_UNIT_KEY])?.values[BILLING_UNIT_KEY];
                     if (value !== undefined && value.dayKey !== dayKey)
                         return { fold: value, title: null };
                 }

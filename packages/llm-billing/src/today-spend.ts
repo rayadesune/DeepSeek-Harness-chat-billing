@@ -77,7 +77,8 @@ export interface TodaySpendScannerDeps {
   persistence?: () => ScannerPersistence | undefined
   /** Resolves the session-projection registry at scan time (absent → events path). */
   projections?: () => {
-    stateOf(session: ScannerSession, key: typeof BILLING_UNIT_KEY): BillingUnitState | undefined
+    /** Registry-level `stateOf` is deprecated and returns `unknown`; the scan narrows it. */
+    stateOf(session: ScannerSession, key: typeof BILLING_UNIT_KEY): unknown
   } | undefined
   /**
    * Resolves the projection cache at scan time (absent → detached fold for
@@ -87,7 +88,6 @@ export interface TodaySpendScannerDeps {
   projectionCache?: () => {
     cachedSnapshot(
       header: ScannerPersistedHeader,
-      inheritedEventCount: number,
       keys?: readonly string[],
     ): { readonly asOfSeq: number; readonly values: Partial<Record<typeof BILLING_UNIT_KEY, BillingUnitState>> } | undefined
   } | undefined
@@ -339,7 +339,7 @@ export class TodaySpendScanner {
       const cache = projectionCache?.()
       if (cache !== undefined) {
         try {
-          const value = cache.cachedSnapshot(header, 0, [BILLING_UNIT_KEY])?.values[BILLING_UNIT_KEY]
+          const value = cache.cachedSnapshot(header, [BILLING_UNIT_KEY])?.values[BILLING_UNIT_KEY]
           if (value !== undefined && value.dayKey !== dayKey) return { fold: value, title: null }
         } catch (error: unknown) {
           logger.warn(`llm-billing: projection cache read for session ${header.id} failed: ${String(error)}`)
@@ -372,7 +372,7 @@ export class TodaySpendScanner {
     projections: ProjectionsService | undefined,
   ): Generator<{ session: ScannerSession; state: BillingUnitState | undefined }> {
     for (const session of store.list()) {
-      yield { session, state: projections?.stateOf(session, BILLING_UNIT_KEY) }
+      yield { session, state: projections?.stateOf(session, BILLING_UNIT_KEY) as BillingUnitState | undefined }
     }
   }
 

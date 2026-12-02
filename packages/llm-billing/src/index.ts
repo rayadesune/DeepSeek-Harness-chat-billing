@@ -264,10 +264,10 @@ async function sessionEvents(ctx: Context, sessionId: SessionId): Promise<Sessio
     try {
       return await persistenceInspect(persistence, sessionId)
     } catch (error: unknown) {
-      throw new LlmError(`llm-billing: session ${sessionId} not found`, 'NOT_FOUND', { cause: error })
+      throw LlmError.fromFailure({ message: `llm-billing: session ${sessionId} not found`, code: 'NOT_FOUND' }, { cause: error })
     }
   }
-  throw new LlmError(`llm-billing: session ${sessionId} not found`, 'NOT_FOUND')
+  throw LlmError.fromFailure({ message: `llm-billing: session ${sessionId} not found`, code: 'NOT_FOUND' })
 }
 
 /** Facts resolved once at apply time: endpoint resolver, credential ref, and pricing. */
