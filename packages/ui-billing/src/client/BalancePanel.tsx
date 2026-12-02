@@ -196,7 +196,7 @@ export function BalancePanel({ amount, balanceDaySpend, todaySpend, sessionsSpen
             keeps the pointer on the card so a notice this long can actually be
             read and selected, and portals its card to `document.body` on its
             own — which is also what escapes this panel's `backdrop-filter`
-            (the trap that stranded the old bubble off-screen; see AGENTS.md).
+            (the trap that stranded the old bubble off-screen).
 
             `inline` is the variant this row needs: it stays in the line box
             (the others are `display: block`) and it answers the keyboard —
