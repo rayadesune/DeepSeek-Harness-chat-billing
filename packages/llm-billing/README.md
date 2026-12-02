@@ -53,7 +53,7 @@ Since 0.1.2-alpha.4, DSH replaced the live `Session` log surface `Session.events
 
 The persistence service is handle-based only: it exposes `open(id, 'read')` + `SessionHandle.read()` / `list()` (DSH 0.1.2-alpha.5+, the single family the plugin's `^0.2.0-rc.1` peer targets). The scanner reads this one surface through `persistenceInspect` / `persistenceListSnapshots` — `persistenceListSnapshots` is a thin call to `list()`, and `persistenceInspect` opens the handle, reads, and closes it in a `finally` block (so the handle always closes, including after a failed read). The legacy `inspect(id)` / `listSnapshots()` surface was removed (Item 7), so production now serves only the handle family. `SessionHandle.read()` itself still has two return shapes — the bare event array, and since DSH `9b78f99dec` (0.1.5-alpha.1) `{ eventState, events }`; `handleReadEvents` unwraps both, so a cold read survives that generation change.
 
-The projection-cache reader likewise targets the current seam: `cachedSnapshot(header, inheritedEventCount, keys)` (zero I/O, wire rows only). Its predecessor, an async `coldSnapshot(id)` that read the log itself, no longer exists, so the plugin never depends on it.
+The projection-cache reader likewise targets the current seam: `cachedSnapshot(header, keys)` (zero I/O, wire rows only). Its predecessor, an async `coldSnapshot(id)` that read the log itself, no longer exists, so the plugin never depends on it.
 
 ## Configuration
 

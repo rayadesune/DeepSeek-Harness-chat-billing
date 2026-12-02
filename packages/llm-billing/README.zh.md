@@ -53,7 +53,7 @@
 
 持久化服务现在是「仅 handle」一面：提供 `open(id, 'read')` + `SessionHandle.read()` / `list()`（DSH 0.1.2-alpha.5+，正是插件 `^0.2.0-rc.1` peer 目标的那一族）。扫描器只走这一面：`persistenceListSnapshots` 就是对 `list()` 的薄封装，`persistenceInspect` 打开 handle、读取、并在 `finally` 里关闭（因此无论读取成功与否，handle 总会关闭）。旧的 `inspect(id)` / `listSnapshots()` 表面已删除（Item 7），生产现在只服务 handle 这一族。`SessionHandle.read()` 本身仍有两代返回形状——最初返回裸事件数组，DSH `9b78f99dec`（0.1.5-alpha.1）起返回 `{ eventState, events }`；`handleReadEvents` 同时接受两种形状，冷读因此不受该代际变更影响。
 
-投影缓存的读取同样对准当前 seam：`cachedSnapshot(header, inheritedEventCount, keys)`（零 I/O，只读 wire 行）。它的前身——自己读日志的异步 `coldSnapshot(id)`——已不存在，插件不再依赖它。
+投影缓存的读取同样对准当前 seam：`cachedSnapshot(header, keys)`（零 I/O，只读 wire 行）。它的前身——自己读日志的异步 `coldSnapshot(id)`——已不存在，插件不再依赖它。
 
 ## 配置
 

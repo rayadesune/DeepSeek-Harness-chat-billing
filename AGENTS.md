@@ -40,7 +40,7 @@ cordis.patch.yml         DSH profile bundle 补丁层：挂载 llm-billing + ui-
 - **本仓库独立构建**：本仓库是独立 pnpm workspace，tsconfig 只依赖仓库根的
   `tsconfig.base*.json`，`@deepseek-ai/*` peer 包从 npm 解析。`pnpm run build`
   依次跑 host/client 两个编译面：`tsc -b` 产出 `lib/types`，tsdown 产出
-  `lib/index.js`/`lib/invariant.js`，typert 生成器按 package.json 的 name 重新生成
+  `lib/index.js`，typert 生成器按 package.json 的 name 重新生成
   `lib/typert.host.js` 与 `lib/typert.remote-client.*`，client 面重建 `lib/client.js`，
   末尾 `scripts/normalize-lib-paths.mjs` 把 client bundle 里 `\0dsh-css:` 区域注释的
   绝对路径削成文件名（见下条）。
@@ -74,7 +74,7 @@ cordis.patch.yml         DSH profile bundle 补丁层：挂载 llm-billing + ui-
 - **发布前校验**：`pnpm run verify`（每个包 `prepublishOnly` 自动运行）先归一化产物路径，
   再检查 `lib/typert.host.js` 的 `TYPERT.package` 必须等于导出它的包名，且 lib 中不得残留
   其他包名的清单；失败即禁止发布。
-- **依赖以发布形态声明**：`@deepseek-ai/dsh-*` 依赖写 `^0.2.0-rc.1`（对应官方 monorepo 当前发布基线，monorepo 内为 
+- **依赖以发布形态声明**：`@deepseek-ai/dsh-*` 依赖写 `^0.2.2-rc.5`（对应官方 monorepo 当前发布基线，monorepo 内为 
   `workspace:^`）；本插件的三个包发布到 npm 的
   `@rayadesu` scope，直接 `dsh plugin add @rayadesu/...` 安装。
 - **补客户端包漏声明的运行时依赖**：`dsh-client-store`（`zustand`/`immer`）与
@@ -104,7 +104,7 @@ cordis.patch.yml         DSH profile bundle 补丁层：挂载 llm-billing + ui-
 - **密钥不进仓库**：`DEEPSEEK_API_KEY` 等一律由用户环境或凭据 seam 提供，仓库不含真实值。
 - **README 双语**：每个 README 遵循 DSH 结构 `README.md`(EN) + `README.zh.md`(ZH) +
   `README.i18n.yaml`（记录两文件 git blob hash，改动后需更新）。
-- **版本对齐**：根 bundle 与两个包统一版本号（当前 1.1.0），`pnpm-lock.yaml` 随依赖变更更新。
+- **版本对齐**：根 bundle 与两个包统一版本号（当前 2.0.0），`pnpm-lock.yaml` 随依赖变更更新。
 - **提交与发布流程**：见 `.agents/skills/dsh-release/SKILL.md` —— 阶段 A（改代码 → 按档位校验 →
   `node scripts/local-install.mjs all --check <marker>` 装进 profile → 交用户验证）**不提交**，
   改动留在工作区；用户说「发布」进入阶段 B 才 bump 版本、**按类型分别提交**、推送、发 npm 与
