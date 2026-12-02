@@ -11,7 +11,7 @@ packages:
 # Workspace matching (linkWorkspacePackages) lets @rayadesu/dsh-llm-billing
 # resolve to the local package even though it is not on the npm registry;
 # peer auto-install then fetches the remaining @deepseek-ai/dsh-* peers
-# (published at 0.2.0-rc.1) so the tree is self-contained at DSH boot.
+# (published at 0.2.2-rc.5) so the tree is self-contained at DSH boot.
 autoInstallPeers: true
 linkWorkspacePackages: true
 # pnpm >=11 gates every dependency on a 1-day minimum release age. This repo
@@ -20,3 +20,5 @@ linkWorkspacePackages: true
 # `minimumReleaseAgeExclude` (the exclude list pnpm auto-appends when a fresh
 # install resolves them). Close the gate instead of chasing exclusions.
 minimumReleaseAge: 0
+patchedDependencies:
+  '@deepseek-ai/dsh-typert-generator@0.2.2-rc.5': patches/@deepseek-ai__dsh-typert-generator@0.2.2-rc.5.patch

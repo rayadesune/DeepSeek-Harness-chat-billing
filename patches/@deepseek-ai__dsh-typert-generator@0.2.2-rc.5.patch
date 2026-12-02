@@ -1,0 +1,30 @@
+diff --git a/lib/types/analyzer.js b/lib/types/analyzer.js
+index 8755d06ba419574b4a50b5d8dda614eb26556583..e72a5eeee6c55b229adfcf5aad8cd1d5171327bf 100644
+--- a/lib/types/analyzer.js
++++ b/lib/types/analyzer.js
+@@ -1868,12 +1868,20 @@ class FaceAnalyzer {
+         const owner = this.registrationForFile(selected.getSourceFile().fileName);
+         this.declarationStates.add(id);
+         if (declarationParts.length > 1) {
+-            const analyzedParts = declarationParts.map((declarationPart) => {
++            // PATCHED (DeepSeek-Harness-chat-billing): external packages (node_modules)
++            // may legally augment a merged interface. The in-face rule broke every
++            // third-party Remote plugin once dsh-session@0.2.2 added its TypertLookupMap
++            // entry, and an external part's member sites also sit outside the face, so
++            // external parts are modeled as absent instead of analyzed (our emit never
++            // references their members).
++            const inFaceParts = declarationParts.filter((candidate) => this.registrationForFile(candidate.getSourceFile().fileName) !== undefined);
++            const analyzedParts = inFaceParts.map((declarationPart) => {
+                 const part = declarationPart;
+-                const partOwner = this.registrationForFile(part.getSourceFile().fileName);
+-                if (partOwner === undefined) {
+-                    this.fail(part, `merged interface ${resolved.name} contains a declaration outside this face`);
+-                }
++                // PATCHED (DeepSeek-Harness-chat-billing): external packages (node_modules)
++                // may legally augment a merged interface; the in-face rule broke every
++                // third-party Remote plugin once dsh-session@0.2.2 registered a TypertLookupMap
++                // entry. Attribute the external part instead of failing the build.
++                const partOwner = this.registrationForFile(part.getSourceFile().fileName) ?? { name: this.packageNameForFile(part.getSourceFile().fileName) };
+                 const typeParameters = this.typeParameters(part.typeParameters);
+                 const heritage = this.heritage(part);
+                 const members = this.members(part.members, id);

@@ -25,6 +25,13 @@ type ModuleLoaderTarget = {
   load: (registration: BundleRegistration) => void
 }
 
+/**
+ * The shell's synchronous `require` also exposes `asset(path)`, which resolves
+ * a shipped bundle asset (chat's CSS mask image uses it) to its served URL.
+ * jsdom never fetches those URLs, so the specifier itself is a stable stand-in.
+ */
+type BundleRequire = ((specifier: string) => unknown) & { asset?: (specifier: string) => string }
+
 declare global {
   interface Window {
     __ModuleLoader__?: ModuleLoaderTarget
@@ -70,7 +77,7 @@ if (typeof window !== 'undefined') {
   }
   window.__ModuleLoader__ = {
     load(registration) {
-      const requireFn = (specifier: string): unknown => {
+      const requireFn: BundleRequire = (specifier: string): unknown => {
         if (specifier === '@deepseek-ai/dsh-client-ui-primitives') return primitivesStub
         // A bundle requiring another client bundle resolves to the already
         // registered exports (loader ids are package names; the caller may
@@ -89,6 +96,7 @@ if (typeof window !== 'undefined') {
         if (bundleId in bundleExports) return bundleExports[bundleId]
         return resolved
       }
+      requireFn.asset = (specifier: string): string => specifier
       bundleExports[registration.id] = registration.factory(requireFn)
     },
   }
