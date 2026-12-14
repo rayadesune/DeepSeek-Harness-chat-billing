@@ -21,7 +21,7 @@
  * @module @rayadesu/dsh-llm-billing
  */
 import z from '@deepseek-ai/schemastery';
-import { assertUsableApiKey, LlmError } from '@deepseek-ai/dsh-llm';
+import { INVALID_CREDENTIAL_CODE, LlmError } from '@deepseek-ai/dsh-llm';
 import { credentialRef } from '@deepseek-ai/dsh-credentials';
 import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment';
 import { DeepSeekBalanceGateway, fetchDeepSeekBalance } from "./balance.js";
@@ -152,6 +152,38 @@ function resolveFacts(ctx, config) {
         billing: resolveBilling(config.billing),
         catalog: (config.models ?? DEFAULT_MODELS).map(model => ({ id: model.id, name: model.name ?? model.id })),
     };
+}
+/**
+ * Characters an HTTP header value carries verbatim and every known provider key
+ * uses: printable ASCII, space excluded. A key outside this set cannot reach any
+ * provider — `fetch` refuses to build the header — so it is refused here rather
+ * than inside the request, where the ByteString refusal names a UTF-16 code
+ * point instead of the setting to change.
+ */
+const LEGAL_API_KEY = /^[\x21-\x7E]+$/;
+/**
+ * Accept one supplied credential, or refuse it as unusable.
+ *
+ * `dsh-llm` exported this helper through `0.2.2-rc.5` and dropped it in
+ * `0.3.0-rc.2` (where `normalizeApiKey` moved to `@deepseek-ai/dsh-credentials`
+ * and is not re-exported there either), so the plugin carries the same
+ * diagnosis itself: both runtime lines then resolve the import, and the message
+ * still names where to fix the setting without echoing any part of a secret.
+ * @param raw - the credential exactly as supplied.
+ * @param pkg - the refusing package name, prefixed to the diagnostic.
+ * @param ref - the credential reference the value resolved through.
+ * @returns the trimmed, usable key.
+ * @throws {@link LlmError} with code `INVALID_CREDENTIAL` when it cannot be used.
+ */
+function assertUsableApiKey(raw, pkg, ref) {
+    const value = raw.trim();
+    if (value.length === 0) {
+        throw new LlmError(`${pkg}: the API key resolved from ${ref} is blank; set ${ref} to the raw key (the web Models page writes it) or export it in the launching environment`, INVALID_CREDENTIAL_CODE);
+    }
+    if (!LEGAL_API_KEY.test(value)) {
+        throw new LlmError(`${pkg}: the API key resolved from ${ref} contains characters no HTTP header can carry; set ${ref} to the raw key alone (the web Models page writes it)`, INVALID_CREDENTIAL_CODE);
+    }
+    return value;
 }
 /**
  * Resolve the API key per call: the credentials service first, then the

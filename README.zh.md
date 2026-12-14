@@ -147,9 +147,15 @@ dsh plugin --profile web update --latest  # 忽略声明的版本区间，把所
 
 两个插件包把它们依赖的 DeepSeek Harness 包（`@deepseek-ai/cordis`、
 `@deepseek-ai/dsh-credentials`、`@deepseek-ai/dsh-session` 以及客户端运行时包）
-声明为 `peerDependencies`（`^0.2.0-rc.1`）。dsh profile 默认不自动安装 peer，所以
-这些由 dsh 安装本身通过 `profiles/node_modules` 回退提供，而不是从 registry 拉取——
-无需额外安装，安装机也不需要 registry token。
+声明为 `peerDependencies`（`^0.2.2-rc.5 || ^0.3.0-rc.2`，同时覆盖 0.2.2 与 0.3.0
+两条发布线）。dsh profile 默认不自动安装 peer，所以这些由 dsh 安装本身通过
+`profiles/node_modules` 回退提供，而不是从 registry 拉取——无需额外安装，安装机也
+不需要 registry token。
+
+这个区间不是摆设：dsh 0.3.0 起，组 profile 时会跑插件兼容性预检，把每一条
+`@deepseek-ai/dsh*` peer 与当前运行时版本比对，区间不覆盖就直接禁用该行、根本不会
+挂载（stderr 打 `dsh: disabling profile plugin row ...`）。所以只钉在 0.2.2 线的插件
+会在 dsh 升级后从应用里消失，直到 peer 区间放开——本区间正是为此。
 
 这些已发布的客户端包里有两个会把只写在 `devDependencies` 里的运行时模块直接 import 进
 产物（`dsh-client-store` → `zustand`/`immer`；`dsh-client-ui-primitives` → markdown 视图栈

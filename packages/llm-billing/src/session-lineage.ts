@@ -33,8 +33,15 @@ export function foldSessionTitle(events: readonly SessionEvent[]): string | null
 export interface SessionLineage {
   /** The session this one was forked from or delegated by; absent for a top-level session. */
   readonly parentSession?: SessionId
-  /** DSH's subagent-child classification (`childSessionMeta` stamps it). */
-  readonly origin?: 'subagent'
+  /**
+   * DSH's session-origin classification (`childSessionMeta` stamps `subagent`).
+   * The 0.3.0 runtime widened the header field to `SessionOrigin = 'subagent' |
+   * 'side' | 'rewind'`; the 0.2.2 line stamps only `subagent` and does not
+   * export the union, so the values are spelled out here and the trailing
+   * `string & {}` keeps a future value assignable instead of reopening the
+   * assignability break this slice had against 0.3.0.
+   */
+  readonly origin?: 'subagent' | 'side' | 'rewind' | (string & {})
   /** Delegation depth: absent (zero) at the top level, parent depth + 1 for a subagent child. */
   readonly delegationDepth?: number
   /**

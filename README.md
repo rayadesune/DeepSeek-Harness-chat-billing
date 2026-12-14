@@ -161,11 +161,19 @@ commands.
 
 The two plugin packages declare the DeepSeek Harness packages they build on
 (`@deepseek-ai/cordis`, `@deepseek-ai/dsh-credentials`, `@deepseek-ai/dsh-session`,
-and the client runtime packages) as `peerDependencies` at `^0.2.2-rc.5`. A dsh
-profile does not auto-install peers, so these are provided by the dsh
-installation itself through the `profiles/node_modules` fallback rather than
-fetched from the registry — no extra packages to install, and no registry token
-needed on the installing machine.
+and the client runtime packages) as `peerDependencies` at
+`^0.2.2-rc.5 || ^0.3.0-rc.2`. A dsh profile does not auto-install peers, so
+these are provided by the dsh installation itself through the
+`profiles/node_modules` fallback rather than fetched from the registry — no
+extra packages to install, and no registry token needed on the installing
+machine.
+
+That range is not decorative: since dsh 0.3.0 the profile composition runs a
+plugin compatibility preflight that evaluates every `@deepseek-ai/dsh*` peer
+against the running runtime version, and a peer that does not cover it denies
+the row before it ever mounts (`dsh: disabling profile plugin row ...`). A
+plugin pinned to the 0.2.2 line therefore disappears from the app after a dsh
+upgrade until its peers widen — which is what this range does.
 
 Two of those published client packages import runtime modules their manifests
 list only under `devDependencies` (`dsh-client-store` → `zustand`/`immer`;
