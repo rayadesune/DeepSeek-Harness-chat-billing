@@ -102,7 +102,16 @@ export function beijingDayKey(now: Date): string {
 export function beijingDayRangeOfKey(dayKey: string): { readonly start: number, readonly end: number } | undefined {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayKey)
   if (match === null) return undefined
-  const utcMidnight = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
-  if (Number.isNaN(utcMidnight)) return undefined
+  const year = Number(match[1])
+  const month = Number(match[2]) - 1
+  const day = Number(match[3])
+  const utcMidnight = Date.UTC(year, month, day)
+  // `Date.UTC` rolls impossible dates over (2026-02-31 lands in March) and
+  // maps years 0–99 into 1900+, so a key that does not round-trip to its own
+  // fields is not that day and must read as "unparseable", not as a
+  // neighbouring day's range.
+  const round = new Date(utcMidnight)
+  if (Number.isNaN(utcMidnight)
+    || round.getUTCFullYear() !== year || round.getUTCMonth() !== month || round.getUTCDate() !== day) return undefined
   return { start: utcMidnight - BEIJING_OFFSET_MS, end: utcMidnight + DAY_MS - BEIJING_OFFSET_MS }
 }

@@ -19985,6 +19985,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 		* @returns the compact count, without the label's own ` tok` suffix.
 		*/
 		function formatTokens(count) {
+			if (!Number.isFinite(count)) return "0";
 			const scaled = (value) => value >= 100 ? String(Math.round(value)) : String(Math.round(value * 10) / 10);
 			if (count < 1e3) return String(count);
 			if (count < 1e6) return `${scaled(count / 1e3)}K`;
@@ -20179,7 +20180,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 		* @module @rayadesu/dsh-client-ui-billing/version
 		*/
 		/** The installed plugin version, e.g. `0.3.10`; `dev` when nothing stamped one. */
-		const PLUGIN_VERSION = "2.1.0";
+		const PLUGIN_VERSION = "2.1.1";
 		//#endregion
 		//#region \0dsh-css:BalanceBadge.module.css.mjs
 		const css$2 = ".C4FKqa_root{position:relative}.C4FKqa_trigger{background:var(--dsw-alias-fill-l2);min-height:32px;color:var(--dsw-alias-label-secondary);cursor:pointer;border:0;border-radius:8px;align-items:center;gap:4px;padding:4px 8px;display:inline-flex}.C4FKqa_trigger:hover,.C4FKqa_trigger:focus-visible{color:var(--dsw-alias-label-primary)}.C4FKqa_trigger svg{transition:transform .12s}.C4FKqa_chevronOpen{transform:rotate(180deg)}.C4FKqa_triggerLines{text-align:left;flex-direction:column;align-items:flex-start;gap:0;display:flex}.C4FKqa_linePrimary{font-variant-numeric:tabular-nums;font-size:12px;line-height:16px}.C4FKqa_lineSecondary{color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums;font-size:11px;line-height:15px}.C4FKqa_unavailable{color:var(--dsw-alias-label-tertiary)}.C4FKqa_inlineIcon{color:var(--dsw-alias-label-tertiary);flex:none}.C4FKqa_spinning{color:var(--dsw-alias-label-tertiary);flex:none;animation:.8s linear infinite C4FKqa_spin}@keyframes C4FKqa_spin{to{transform:rotate(360deg)}}.C4FKqa_panel{--billing-type-1-size:11px;--billing-type-1-line:16px;--billing-type-1-tone:var(--dsw-alias-label-tertiary);--billing-type-2-size:12px;--billing-type-2-line:18px;--billing-type-2-tone:var(--dsw-alias-label-secondary);--billing-type-3-size:13px;--billing-type-3-line:18px;--billing-type-3-tone:var(--dsw-alias-label-primary);z-index:100;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-specific-menu);width:336px;max-width:min(360px,100vw - 32px);backdrop-filter:var(--dsw-menu-backdrop-filter);box-shadow:var(--dsw-shadow-lv3);border-radius:12px;flex-direction:column;gap:2px;padding:6px;display:flex;position:absolute;top:calc(100% + 6px);right:0}.C4FKqa_amountRow{border-radius:8px;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;display:flex}.C4FKqa_amountLabel{color:var(--billing-type-3-tone);font-size:var(--billing-type-3-size);line-height:var(--billing-type-3-line);font-variant-numeric:tabular-nums}.C4FKqa_amountRow>.C4FKqa_amountLabel{font-size:15px;line-height:22px}.C4FKqa_todayHit,.C4FKqa_amountToday{color:var(--billing-type-1-tone);font-size:var(--billing-type-1-size);line-height:var(--billing-type-1-line);font-variant-numeric:tabular-nums;margin-left:5px}.C4FKqa_spendRow{border-top:1px solid var(--dsw-alias-border-l2);border-radius:0;justify-content:space-between;align-items:center;gap:8px;padding:8px 8px 6px;display:flex}.C4FKqa_dayBucketRow{align-items:center;padding:2px 8px;display:flex}.C4FKqa_dayBucketRow:last-child{padding-bottom:6px}.C4FKqa_costBreakdown{color:var(--billing-type-1-tone);font-size:var(--billing-type-1-size);line-height:var(--billing-type-1-line);font-variant-numeric:tabular-nums}.C4FKqa_amountActions{align-items:center;gap:2px;display:inline-flex}.C4FKqa_infoButton,.C4FKqa_refreshButton{width:24px;height:24px;color:var(--dsw-alias-label-tertiary);cursor:pointer;background:0 0;border:0;border-radius:6px;flex:none;justify-content:center;align-items:center;padding:0;display:inline-flex}.C4FKqa_infoButton:hover,.C4FKqa_infoButton:focus-visible,.C4FKqa_refreshButton:hover,.C4FKqa_refreshButton:focus-visible{color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-fill-l2)}.C4FKqa_hint{flex-direction:column;gap:6px;display:flex}.C4FKqa_hintLine{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}.C4FKqa_hintVersion{color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums;font-size:11px;line-height:16px}.C4FKqa_ranking{border-top:1px solid var(--dsw-alias-border-l2);flex-direction:column;gap:0;margin-top:5px;padding-top:2px;display:flex}.C4FKqa_rankingTitle{color:var(--billing-type-2-tone);font-size:var(--billing-type-2-size);line-height:var(--billing-type-2-line);padding:6px 8px 2px}.C4FKqa_rankingRow{border-radius:8px;align-items:baseline;gap:0;min-width:0;padding:3px 8px;display:flex}.C4FKqa_rankingRow:hover{background:var(--dsw-alias-fill-l2)}.C4FKqa_rankingIndex{width:16px;color:var(--billing-type-1-tone);font-size:var(--billing-type-1-size);line-height:var(--billing-type-1-line);font-variant-numeric:tabular-nums;text-align:right;flex:none}.C4FKqa_rankingDot{color:var(--billing-type-1-tone);font-size:var(--billing-type-1-size);line-height:var(--billing-type-1-line);font-variant-numeric:tabular-nums;white-space:pre;flex:none}.C4FKqa_rankingName{min-width:0;color:var(--billing-type-1-tone);font-size:var(--billing-type-1-size);line-height:var(--billing-type-1-line);font-variant-numeric:tabular-nums;text-overflow:ellipsis;white-space:nowrap;flex:1;overflow:hidden}.C4FKqa_rankingAmount{color:var(--billing-type-1-tone);font-size:var(--billing-type-1-size);line-height:var(--billing-type-1-line);font-variant-numeric:tabular-nums;flex:none;margin-left:8px}.C4FKqa_rankingMore{color:var(--billing-type-1-tone);font-size:var(--billing-type-1-size);line-height:var(--billing-type-1-line);padding:2px 8px 4px}";
@@ -20592,13 +20593,27 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 			spendRef.current = spend;
 			const openRef = (0, react.useRef)(open);
 			openRef.current = open;
+			const spendSeqRef = (0, react.useRef)(0);
+			const delegatedSeqRef = (0, react.useRef)(0);
+			const spendStore = () => {
+				const seq = ++spendSeqRef.current;
+				return (value) => {
+					if (seq === spendSeqRef.current) setSpend(value);
+				};
+			};
+			const delegatedStore = () => {
+				const seq = ++delegatedSeqRef.current;
+				return (value) => {
+					if (seq === delegatedSeqRef.current) setDelegated(value);
+				};
+			};
 			(0, react.useEffect)(() => {
 				let current = true;
 				const isCurrent = () => current;
 				setSessionBusy(spendRef.current !== null);
 				Promise.resolve().then(() => {
-					const sessionSpendRequest = fetchLine(isCurrent, () => getSessionSpend(sessionId), setSpend);
-					const delegatedRequest = fetchLine(isCurrent, () => getDelegatedSpend(sessionId, request > 0), setDelegated);
+					const sessionSpendRequest = fetchLine(isCurrent, () => getSessionSpend(sessionId), spendStore());
+					const delegatedRequest = fetchLine(isCurrent, () => getDelegatedSpend(sessionId, request > 0), delegatedStore());
 					Promise.allSettled([sessionSpendRequest, delegatedRequest]).then(() => {
 						if (current) setSessionBusy(false);
 					});
@@ -20681,7 +20696,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 					poll();
 					start();
 				};
-				start();
+				if (!document.hidden) start();
 				document.addEventListener("visibilitychange", onVisibilityChange);
 				return () => {
 					current = false;
@@ -20696,8 +20711,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 				let current = true;
 				const isCurrent = () => current;
 				const timer = setTimeout(() => {
-					fetchLine(isCurrent, () => getSessionSpend(sessionId), setSpend);
-					fetchLine(isCurrent, () => getDelegatedSpend(sessionId, true), setDelegated);
+					fetchLine(isCurrent, () => getSessionSpend(sessionId), spendStore());
+					fetchLine(isCurrent, () => getDelegatedSpend(sessionId, true), delegatedStore());
 					fetchLine(isCurrent, () => getTodaySpend(true), setTodaySpend);
 					if (openRef.current) fetchLine(isCurrent, () => getTodaySessionsSpend(true), setSessionsSpend);
 				}, TURN_SETTLE_DEBOUNCE_MS);
@@ -21167,15 +21182,24 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 			const projected = useProjection("billingTodaySpend");
 			const [fallback, setFallback] = (0, react.useState)(null);
 			const [delegated, setDelegated] = (0, react.useState)(null);
+			const fallbackSeqRef = (0, react.useRef)(0);
+			const delegatedSeqRef = (0, react.useRef)(0);
+			const guardedSetter = (seqRef, set) => {
+				const seq = ++seqRef.current;
+				return (value) => {
+					if (seq === seqRef.current) set(value);
+				};
+			};
 			const projectedRef = (0, react.useRef)(projected);
 			projectedRef.current = projected;
 			(0, react.useEffect)(() => {
 				if (projected !== void 0) return;
 				let current = true;
+				const store = guardedSetter(fallbackSeqRef, setFallback);
 				Promise.resolve().then(() => getSessionSpend(sessionId)).then((value) => {
-					if (current) setFallback(value);
+					if (current) store(value);
 				}, () => {
-					if (current) setFallback(null);
+					if (current) store(null);
 				});
 				return () => {
 					current = false;
@@ -21187,8 +21211,9 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 			]);
 			(0, react.useEffect)(() => {
 				let current = true;
+				const store = guardedSetter(delegatedSeqRef, setDelegated);
 				Promise.resolve().then(() => getDelegatedSpend(sessionId)).then((value) => {
-					if (current) setDelegated(value);
+					if (current) store(value);
 				}, () => {});
 				return () => {
 					current = false;
@@ -21202,12 +21227,16 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 				if (running) return;
 				let current = true;
 				const timer = setTimeout(() => {
+					const storeDelegated = guardedSetter(delegatedSeqRef, setDelegated);
 					Promise.resolve().then(() => getDelegatedSpend(sessionId, true)).then((value) => {
-						if (current) setDelegated(value);
+						if (current) storeDelegated(value);
 					}, () => {});
-					if (projectedRef.current === void 0) Promise.resolve().then(() => getSessionSpend(sessionId)).then((value) => {
-						if (current) setFallback(value);
-					}, () => {});
+					if (projectedRef.current === void 0) {
+						const storeFallback = guardedSetter(fallbackSeqRef, setFallback);
+						Promise.resolve().then(() => getSessionSpend(sessionId)).then((value) => {
+							if (current) storeFallback(value);
+						}, () => {});
+					}
 				}, TURN_SETTLE_DEBOUNCE_MS);
 				return () => {
 					clearTimeout(timer);

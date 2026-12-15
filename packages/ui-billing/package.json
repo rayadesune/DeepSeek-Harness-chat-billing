@@ -2,7 +2,10 @@
   "name": "@rayadesu/dsh-client-ui-billing",
   "description": "Session-header DeepSeek account-balance and conversation-spend badge over the billing Remote",
   "icon": "./icon.svg",
-  "version": "2.1.0",
+  "engines": {
+    "dsh": ">=0.2.2-rc.5"
+  },
+  "version": "2.1.1",
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",

@@ -25,11 +25,11 @@ import { INVALID_CREDENTIAL_CODE, LlmError } from '@deepseek-ai/dsh-llm';
 import { credentialRef } from '@deepseek-ai/dsh-credentials';
 import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment';
 import { DeepSeekBalanceGateway, fetchDeepSeekBalance } from "./balance.js";
-import { beijingDayKey, computeSessionSpend, computeTurnSpend, DEFAULT_MODEL_PRICING, DEFAULT_PEAK_HOURS, forkBoundaryOf, mergeTodaySpend, resolveBilling, SessionTurnSpendFolder, } from "./billing.js";
+import { beijingDayKey, computeTurnSpend, DEFAULT_MODEL_PRICING, DEFAULT_PEAK_HOURS, forkBoundaryOf, resolveBilling, SessionSpendCache, SessionTurnSpendFolder, setUnpricedReporter, } from "./billing.js";
 import { billingTodaySpendDefinition } from "./projection.js";
 import { delegatedSpendOf, isSubagentSession, liveSessionEvents, persistenceInspect, TodaySpendCache, TodaySpendScanner } from "./today-spend.js";
 export { DeepSeekBalanceGateway, fetchDeepSeekBalance, parseDeepSeekBalance } from "./balance.js";
-export { addEventContribution, applyBillingEvent, beijingDayKey, BillingFolder, computeSessionSpend, computeSessionTurnSpends, computeTodaySpend, computeTurnSpend, DEFAULT_MODEL_PRICING, DEFAULT_PEAK_HOURS, emptyBillingFoldState, emptyTodaySpend, FLASH_SERIES_RATE_CHANGE_AT, forkBoundaryOf, isPeak, isSeededSession, mergeTodaySpend, negateSpend, priceEvent, priceUsage, resolveBilling, SessionTurnSpendFolder, SpendAccumulator, subtractSpend, V4_PRO_ROUTE_SWITCH_AT, } from "./billing.js";
+export { addEventContribution, applyBillingEvent, beijingDayKey, BillingFolder, computeSessionSpend, computeSessionTurnSpends, computeTodaySpend, computeTurnSpend, DEFAULT_MODEL_PRICING, DEFAULT_PEAK_HOURS, emptyBillingFoldState, emptyTodaySpend, FLASH_SERIES_RATE_CHANGE_AT, forkBoundaryOf, isPeak, isSeededSession, mergeTodaySpend, negateSpend, priceEvent, priceUsage, resolveBilling, SessionSpendCache, SessionTurnSpendFolder, setUnpricedReporter, SpendAccumulator, subtractSpend, V4_PRO_ROUTE_SWITCH_AT, } from "./billing.js";
 export { BILLING_UNIT_KEY, billingTodaySpendDefinition, foldBillingUnit, foldOwnBilling } from "./projection.js";
 export { delegatedSpendOf, foldSessionTitle, isCliSession, isSubagentSession, liveSessionEvents, persistenceInspect, persistenceListSnapshots, rollUpSubagentSpend, TodaySpendCache, TodaySpendScanner, topLevelSessionOf, } from "./today-spend.js";
 export const name = 'llm-billing';
@@ -193,7 +193,11 @@ function assertUsableApiKey(raw, pkg, ref) {
 async function resolveApiKey(ctx, apiKeyRef) {
     const credentials = ctx.get('credentials');
     if (credentials !== undefined) {
-        const hit = await credentials.resolve(apiKeyRef);
+        // A lookup failure is its own diagnosis (the seam is unreachable), not a
+        // blank key — wrap it so callers see `LlmError` on every failure path here.
+        const hit = await credentials.resolve(apiKeyRef).catch((error) => {
+            throw LlmError.fromFailure({ message: `llm-billing: credential lookup for ${apiKeyRef} failed`, code: 'TRANSPORT' }, { cause: error });
+        });
         if (hit !== undefined)
             return assertUsableApiKey(hit.value, 'llm-billing', apiKeyRef);
     }
@@ -206,37 +210,22 @@ async function resolveApiKey(ctx, apiKeyRef) {
     throw new LlmError(`llm-billing: no API key; store ${apiKeyRef} through the credentials service or export it`, 'MISSING_CREDENTIAL');
 }
 /**
- * Per-session incremental spend loader: a session log is append-only and
- * chronological (the same assumption the projection unit makes), so a spend
- * computed for `count` EVENTS OF THE SESSION'S OWN WORK (the log minus its
- * inherited fork prefix) stays valid while the log length is unchanged, and
- * only the appended tail needs pricing when it grows. A forked child's
- * inherited prefix (`seq < seedLength`) is priced only in its source
- * session; the cache is bounded (see {@link evictOldest}), so an unbounded
- * session-id space cannot grow it without bound.
+ * Per-session incremental spend loader over {@link SessionSpendCache}: a
+ * session log is append-only and chronological (the same assumption the
+ * projection unit makes), so the fold state priced for `count` EVENTS OF THE
+ * SESSION'S OWN WORK (the log minus its inherited fork prefix) stays valid
+ * while the log length is unchanged, and only the appended tail folds when it
+ * grows. The fold STATE is what is cached — not the resulting spend — so a
+ * same-step sample pair straddling the cut still replaces rather than adds
+ * (see `SessionSpendCache`'s note). A forked child's inherited prefix
+ * (`seq < seedLength`) is priced only in its source session; the cache is
+ * bounded, so an unbounded session-id space cannot grow it without bound.
  */
 function createSessionSpendFetcher(ctx, facts) {
-    const sessionSpendCache = new Map();
+    const cache = new SessionSpendCache(facts.billing, facts.catalog, SESSION_SPEND_CACHE_LIMIT);
     return async (sessionId) => {
         const { events, seedLength } = await sessionEvents(ctx, sessionId);
-        const ownCount = events.length - seedLength;
-        const cached = sessionSpendCache.get(sessionId);
-        if (cached !== undefined && cached.count === ownCount) {
-            // LRU touch: re-insert so the entry is evicted only after fresher ones.
-            sessionSpendCache.delete(sessionId);
-            sessionSpendCache.set(sessionId, cached);
-            return cached.spend;
-        }
-        if (cached !== undefined && cached.count < ownCount) {
-            const spend = mergeTodaySpend(cached.spend, computeSessionSpend(events.slice(seedLength + cached.count), facts.billing, facts.catalog));
-            evictOldest(sessionSpendCache, SESSION_SPEND_CACHE_LIMIT);
-            sessionSpendCache.set(sessionId, { count: ownCount, spend });
-            return spend;
-        }
-        const spend = computeSessionSpend(events, facts.billing, facts.catalog, seedLength);
-        evictOldest(sessionSpendCache, SESSION_SPEND_CACHE_LIMIT);
-        sessionSpendCache.set(sessionId, { count: ownCount, spend });
-        return spend;
+        return cache.compute(sessionId, events, seedLength);
     };
 }
 /**
@@ -388,6 +377,11 @@ function createBalanceFetcher(ctx, facts) {
  */
 export function apply(ctx, config) {
     const facts = resolveFacts(ctx, config);
+    // The once-per-model "no pricing row" diagnostic belongs in the host's log
+    // sink like every other dsh diagnostic (the pricing module owns no Context).
+    setUnpricedReporter((model) => {
+        ctx.logger.warn(`llm-billing: no pricing row for model "${model}" — its usage is NOT billed; add its row under billing.models to price it`);
+    });
     // One unit instance per plugin config, registered as early as the registry
     // exists (and again on the first session created, in case the registry is
     // composed after this plugin): DSH's write-behind then checkpoints a

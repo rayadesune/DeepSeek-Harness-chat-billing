@@ -465,8 +465,12 @@ function beijingDayKey(now) {
 function beijingDayRangeOfKey(dayKey) {
 	const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayKey);
 	if (match === null) return void 0;
-	const utcMidnight = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-	if (Number.isNaN(utcMidnight)) return void 0;
+	const year = Number(match[1]);
+	const month = Number(match[2]) - 1;
+	const day = Number(match[3]);
+	const utcMidnight = Date.UTC(year, month, day);
+	const round = new Date(utcMidnight);
+	if (Number.isNaN(utcMidnight) || round.getUTCFullYear() !== year || round.getUTCMonth() !== month || round.getUTCDate() !== day) return void 0;
 	return {
 		start: utcMidnight - BEIJING_OFFSET_MS,
 		end: utcMidnight + DAY_MS - BEIJING_OFFSET_MS
@@ -1005,6 +1009,13 @@ function usageTokens(usage) {
 const UNPRICED_WARN_LIMIT = 64;
 /** Model ids already reported, so a long-running host logs each one once. */
 const reportedUnpricedModels = /* @__PURE__ */ new Set();
+let unpricedReporter = (model) => {
+	console.warn(`[llm-billing] no pricing row for model "${model}" — its usage is NOT billed; add its row under billing.models to price it`);
+};
+/** Replace the unpriced-model diagnostic sink (the host wires its logger here). */
+function setUnpricedReporter(reporter) {
+	unpricedReporter = reporter;
+}
 /**
 * Report a model carrying no rate row, at most once per id (and at most
 * {@link UNPRICED_WARN_LIMIT} ids per process). Every figure reads as zero when
@@ -1020,7 +1031,7 @@ const reportedUnpricedModels = /* @__PURE__ */ new Set();
 function reportUnpricedModel(model) {
 	if (reportedUnpricedModels.has(model) || reportedUnpricedModels.size >= UNPRICED_WARN_LIMIT) return;
 	reportedUnpricedModels.add(model);
-	console.warn(`[llm-billing] no pricing row for model "${model}" — its usage is NOT billed; add its row under billing.models to price it`);
+	unpricedReporter(model);
 }
 /**
 * Price one provider-reported usage sample for one model at the rates of the
@@ -1085,11 +1096,17 @@ function emptyBillingFoldState(inheritedEventCount = 0) {
 		last: null
 	};
 }
-/** Whether an unknown value looks like a provider usage report. */
+/**
+* Whether an unknown value looks like a provider usage report. Counters must
+* be finite and non-negative: a NaN or negative counter would otherwise flow
+* into the spend totals and poison every figure downstream — a malformed
+* sample is better reported as no sample at all.
+*/
 function isTokenUsage(value) {
 	if (typeof value !== "object" || value === null) return false;
 	const candidate = value;
-	return typeof candidate.inputTokens === "number" && typeof candidate.outputTokens === "number";
+	const countable = (field) => field === void 0 || typeof field === "number" && Number.isFinite(field) && field >= 0;
+	return typeof candidate.inputTokens === "number" && Number.isFinite(candidate.inputTokens) && candidate.inputTokens >= 0 && typeof candidate.outputTokens === "number" && Number.isFinite(candidate.outputTokens) && candidate.outputTokens >= 0 && countable(candidate.cacheReadTokens) && countable(candidate.cacheWriteTokens);
 }
 /**
 * The last `usage` sample embedded in an event's stream, if any. `assistant/
@@ -1281,6 +1298,68 @@ function computeSessionSpend(events, billing, catalog, startSeq = 0) {
 	return folder.fold.session;
 }
 /**
+* Incremental whole-session spend, REPLACEMENT-SAFE across read boundaries:
+* one fold STATE per session, continued over the appended tail, instead of
+* pricing the tail in a fresh fold and adding the two spends. A fresh fold
+* forgets the kept `(turn, step)` replacement slot, so a same-step pair whose
+* earlier sample landed before the cut would be counted twice by an additive
+* merge (an `assistant/attempt` stream sample plus the `assistant/message` that
+* replaces it). Continuing the state also carries the latest `request/header`
+* model across the cut, so a tail `assistant/attempt` is still priced with the
+* route its request declared.
+*
+* The log is append-only and chronological (the same assumption the projection
+* unit makes), so a spend folded for `events.length - seedLength` own events
+* stays valid while that count is unchanged, and only the appended tail folds
+* when it grows; a shorter log (rewritten session) restarts from scratch. The
+* map is bounded by insertion order, so an unbounded session-id space cannot
+* grow it without bound.
+*/
+var SessionSpendCache = class {
+	billing;
+	limit;
+	names;
+	entries = /* @__PURE__ */ new Map();
+	/**
+	* @param billing - resolved pricing with peak-hour windows.
+	* @param catalog - model display rows, in presentation order.
+	* @param limit - max sessions kept before the oldest inserted is evicted.
+	*/
+	constructor(billing, catalog, limit = 1024) {
+		this.billing = billing;
+		this.limit = limit;
+		this.names = new Map(catalog.map((model) => [model.id, model.name]));
+	}
+	/**
+	* Price one session's complete log, reusing the fold of an unchanged prefix.
+	* @param sessionId - the session whose spend to compute (the cache key).
+	* @param events - the session's complete event log, in seq order.
+	* @param seedLength - fork-inherited prefix length; events below it are never billed.
+	* @returns the session's own billed spend across every day.
+	*/
+	compute(sessionId, events, seedLength) {
+		const ownCount = events.length - seedLength;
+		const cached = this.entries.get(sessionId);
+		if (cached !== void 0 && cached.count === ownCount) {
+			this.entries.delete(sessionId);
+			this.entries.set(sessionId, cached);
+			return cached.state.session;
+		}
+		const continuing = cached !== void 0 && cached.count < ownCount;
+		let state = continuing ? cached.state : emptyBillingFoldState(seedLength);
+		for (let index = seedLength + (continuing ? cached.count : 0); index < events.length; index += 1) state = applyBillingEvent(state, events[index], this.billing, this.names);
+		if (this.entries.size >= this.limit) {
+			const oldest = this.entries.keys().next().value;
+			if (oldest !== void 0) this.entries.delete(oldest);
+		}
+		this.entries.set(sessionId, {
+			count: ownCount,
+			state
+		});
+		return state.session;
+	}
+};
+/**
 * Price one completed Turn's billed usage, identified by its closing
 * assistant message id. The turn's events are those between its `turn/start`
 * and `turn/end` (both matched by the message's own turn coordinate), priced
@@ -1344,8 +1423,14 @@ var SessionTurnSpendFolder = class {
 	catalog;
 	rows = [];
 	ids = [];
-	/** Events of the open Turn, folded with the shared attempt semantics on close. */
-	events = [];
+	/**
+	* The open Turn's running fold. Events fold in as they arrive (a left fold is
+	* associative over order, so this equals folding the buffered list at close),
+	* which keeps one Turn's memory at its message ids instead of its whole event
+	* log: a never-closing agent Turn no longer accumulates every event it ever
+	* saw. Same-step replacement lives in the fold state itself.
+	*/
+	folder = null;
 	open = false;
 	/** Events already fed; a shorter log resets the fold. */
 	cursor = 0;
@@ -1373,14 +1458,12 @@ var SessionTurnSpendFolder = class {
 			if (event.type === "turn/start") {
 				this.open = true;
 				this.ids = [];
-				this.events = [];
+				this.folder = new BillingFolder(this.billing, this.catalog);
 				continue;
 			}
 			if (event.type === "turn/end") {
-				if (this.open) {
-					const folder = new BillingFolder(this.billing, this.catalog);
-					folder.addAll(this.events);
-					const total = folder.fold.session.total;
+				if (this.open && this.folder !== null) {
+					const total = this.folder.fold.session.total;
 					for (const messageId of this.ids) this.rows.push({
 						messageId,
 						total
@@ -1388,12 +1471,12 @@ var SessionTurnSpendFolder = class {
 				}
 				this.open = false;
 				this.ids = [];
-				this.events = [];
+				this.folder = null;
 				continue;
 			}
-			if (!this.open) continue;
+			if (!this.open || this.folder === null) continue;
 			if (event.type === "assistant/message") this.ids.push(event.data.message.id);
-			this.events.push(event);
+			this.folder.add(event);
 		}
 		this.cursor = events.length;
 	}
@@ -1405,7 +1488,7 @@ var SessionTurnSpendFolder = class {
 	reset() {
 		this.rows.length = 0;
 		this.ids = [];
-		this.events = [];
+		this.folder = null;
 		this.open = false;
 		this.cursor = 0;
 	}
@@ -1938,6 +2021,8 @@ async function persistenceInspect(persistence, id) {
 * older `events` runtime and on the newer `snapshotEvents` runtime.
 * @module @rayadesu/dsh-llm-billing/today-spend
 */
+/** Max sessions whose folded title is remembered before eviction. */
+const TITLE_CACHE_LIMIT = 1024;
 /**
 * Bounded-map eviction: drop the oldest inserted entry once `size` reached
 * `limit`. Evicting one entry (instead of clearing) keeps the other sessions'
@@ -2013,8 +2098,30 @@ var TodaySpendScanner = class {
 	* session permanently when its log never changes again.
 	*/
 	coldFailed = /* @__PURE__ */ new Map();
+	/**
+	* Titles folded from a session's log, keyed by id and LOG LENGTH. A title
+	* only changes by an appended `session/title` event, so an unchanged length
+	* can never need a re-walk — and the re-walk is the expensive one:
+	* `foldSessionTitle` scans BACKWARD for the latest title event, so a session
+	* titled at creation (the common case) walks its ENTIRE log before finding
+	* the event at the front. Without this cache every live session's log was
+	* re-materialised and re-walked on every 60-second scan.
+	*/
+	titles = /* @__PURE__ */ new Map();
 	constructor(deps) {
 		this.deps = deps;
+	}
+	/** The session's folded display title, cached while its log length is unchanged. */
+	titleOf(id, events) {
+		const cached = this.titles.get(id);
+		if (cached !== void 0 && cached.count === events.length) return cached.title;
+		const title = foldSessionTitle(events);
+		evictOldest$1(this.titles, TITLE_CACHE_LIMIT);
+		this.titles.set(id, {
+			count: events.length,
+			title
+		});
+		return title;
 	}
 	/**
 	* Remember one cold session's resolution, bounded by
@@ -2107,7 +2214,7 @@ var TodaySpendScanner = class {
 			const read = await persistenceInspect(persistenceService, header.id);
 			return {
 				fold: foldOwnBilling(this.deps.unit, read.events, read.seedLength),
-				title: foldSessionTitle(read.events)
+				title: this.titleOf(header.id, read.events)
 			};
 		} catch (error) {
 			logger.warn(`llm-billing: skipping unreadable session ${header.id}: ${String(error)}`);
@@ -2222,8 +2329,8 @@ var TodaySpendScanner = class {
 				folder.add(event);
 			}
 			const fold = folder.fold;
-			const title = foldSessionTitle(events);
-			onSession(id, fold, title, lineage);
+			const title = this.titleOf(id, events);
+			if (!truncated) onSession(id, fold, title, lineage);
 			return {
 				fold,
 				title
@@ -2300,7 +2407,7 @@ var TodaySpendScanner = class {
 					if (session.header !== void 0) lineage.set(session.id, session.header);
 					const born = session.header?.createdAt;
 					if (born !== void 0) createdAt.set(session.id, born);
-					const title = foldSessionTitle(liveSessionEvents(session));
+					const title = this.titleOf(session.id, liveSessionEvents(session));
 					titles.set(session.id, title);
 					if (state === void 0) continue;
 					ownSpend.set(session.id, state.session);
@@ -2596,7 +2703,12 @@ function assertUsableApiKey(raw, pkg, ref) {
 async function resolveApiKey(ctx, apiKeyRef) {
 	const credentials = ctx.get("credentials");
 	if (credentials !== void 0) {
-		const hit = await credentials.resolve(apiKeyRef);
+		const hit = await credentials.resolve(apiKeyRef).catch((error) => {
+			throw LlmError.fromFailure({
+				message: `llm-billing: credential lookup for ${apiKeyRef} failed`,
+				code: "TRANSPORT"
+			}, { cause: error });
+		});
 		if (hit !== void 0) return assertUsableApiKey(hit.value, "llm-billing", apiKeyRef);
 	} else {
 		const ambient = launchEnvironmentOf(ctx).get(apiKeyRef);
@@ -2605,42 +2717,22 @@ async function resolveApiKey(ctx, apiKeyRef) {
 	throw new LlmError(`llm-billing: no API key; store ${apiKeyRef} through the credentials service or export it`, "MISSING_CREDENTIAL");
 }
 /**
-* Per-session incremental spend loader: a session log is append-only and
-* chronological (the same assumption the projection unit makes), so a spend
-* computed for `count` EVENTS OF THE SESSION'S OWN WORK (the log minus its
-* inherited fork prefix) stays valid while the log length is unchanged, and
-* only the appended tail needs pricing when it grows. A forked child's
-* inherited prefix (`seq < seedLength`) is priced only in its source
-* session; the cache is bounded (see {@link evictOldest}), so an unbounded
-* session-id space cannot grow it without bound.
+* Per-session incremental spend loader over {@link SessionSpendCache}: a
+* session log is append-only and chronological (the same assumption the
+* projection unit makes), so the fold state priced for `count` EVENTS OF THE
+* SESSION'S OWN WORK (the log minus its inherited fork prefix) stays valid
+* while the log length is unchanged, and only the appended tail folds when it
+* grows. The fold STATE is what is cached — not the resulting spend — so a
+* same-step sample pair straddling the cut still replaces rather than adds
+* (see `SessionSpendCache`'s note). A forked child's inherited prefix
+* (`seq < seedLength`) is priced only in its source session; the cache is
+* bounded, so an unbounded session-id space cannot grow it without bound.
 */
 function createSessionSpendFetcher(ctx, facts) {
-	const sessionSpendCache = /* @__PURE__ */ new Map();
+	const cache = new SessionSpendCache(facts.billing, facts.catalog, SESSION_SPEND_CACHE_LIMIT);
 	return async (sessionId) => {
 		const { events, seedLength } = await sessionEvents(ctx, sessionId);
-		const ownCount = events.length - seedLength;
-		const cached = sessionSpendCache.get(sessionId);
-		if (cached !== void 0 && cached.count === ownCount) {
-			sessionSpendCache.delete(sessionId);
-			sessionSpendCache.set(sessionId, cached);
-			return cached.spend;
-		}
-		if (cached !== void 0 && cached.count < ownCount) {
-			const spend = mergeTodaySpend(cached.spend, computeSessionSpend(events.slice(seedLength + cached.count), facts.billing, facts.catalog));
-			evictOldest(sessionSpendCache, SESSION_SPEND_CACHE_LIMIT);
-			sessionSpendCache.set(sessionId, {
-				count: ownCount,
-				spend
-			});
-			return spend;
-		}
-		const spend = computeSessionSpend(events, facts.billing, facts.catalog, seedLength);
-		evictOldest(sessionSpendCache, SESSION_SPEND_CACHE_LIMIT);
-		sessionSpendCache.set(sessionId, {
-			count: ownCount,
-			spend
-		});
-		return spend;
+		return cache.compute(sessionId, events, seedLength);
 	};
 }
 /**
@@ -2790,6 +2882,9 @@ function createBalanceFetcher(ctx, facts) {
 */
 function apply(ctx, config) {
 	const facts = resolveFacts(ctx, config);
+	setUnpricedReporter((model) => {
+		ctx.logger.warn(`llm-billing: no pricing row for model "${model}" — its usage is NOT billed; add its row under billing.models to price it`);
+	});
 	const unit = billingTodaySpendDefinition(facts.billing, facts.catalog);
 	const ensureUnit = createUnitRegistrar(ctx, unit);
 	ensureUnit();
@@ -2810,4 +2905,4 @@ function apply(ctx, config) {
 	});
 }
 //#endregion
-export { BALANCE_CACHE_MS, BALANCE_TIMEOUT_MS, BILLING_UNIT_KEY, BillingFolder, Config, DEFAULT_MODEL_PRICING, DEFAULT_PEAK_HOURS, DeepSeekBalanceGateway, FLASH_SERIES_RATE_CHANGE_AT, PUBLIC_BASE_URL, SESSION_SPEND_CACHE_LIMIT, SESSION_TURN_SPEND_CACHE_LIMIT, SessionTurnSpendFolder, SpendAccumulator, TODAY_SPEND_CACHE_MS, TODAY_SPEND_MAX_EVENTS, TodaySpendCache, TodaySpendScanner, V4_PRO_ROUTE_SWITCH_AT, addEventContribution, apply, applyBillingEvent, beijingDayKey, billingTodaySpendDefinition, computeSessionSpend, computeSessionTurnSpends, computeTodaySpend, computeTurnSpend, delegatedSpendOf, emptyBillingFoldState, emptyTodaySpend, fetchDeepSeekBalance, foldBillingUnit, foldOwnBilling, foldSessionTitle, forkBoundaryOf, isCliSession, isPeak, isSeededSession, isSubagentSession, liveSessionEvents, mergeTodaySpend, name, negateSpend, parseDeepSeekBalance, persistenceInspect, persistenceListSnapshots, priceEvent, priceUsage, resolveBilling, rollUpSubagentSpend, subtractSpend, topLevelSessionOf };
+export { BALANCE_CACHE_MS, BALANCE_TIMEOUT_MS, BILLING_UNIT_KEY, BillingFolder, Config, DEFAULT_MODEL_PRICING, DEFAULT_PEAK_HOURS, DeepSeekBalanceGateway, FLASH_SERIES_RATE_CHANGE_AT, PUBLIC_BASE_URL, SESSION_SPEND_CACHE_LIMIT, SESSION_TURN_SPEND_CACHE_LIMIT, SessionSpendCache, SessionTurnSpendFolder, SpendAccumulator, TODAY_SPEND_CACHE_MS, TODAY_SPEND_MAX_EVENTS, TodaySpendCache, TodaySpendScanner, V4_PRO_ROUTE_SWITCH_AT, addEventContribution, apply, applyBillingEvent, beijingDayKey, billingTodaySpendDefinition, computeSessionSpend, computeSessionTurnSpends, computeTodaySpend, computeTurnSpend, delegatedSpendOf, emptyBillingFoldState, emptyTodaySpend, fetchDeepSeekBalance, foldBillingUnit, foldOwnBilling, foldSessionTitle, forkBoundaryOf, isCliSession, isPeak, isSeededSession, isSubagentSession, liveSessionEvents, mergeTodaySpend, name, negateSpend, parseDeepSeekBalance, persistenceInspect, persistenceListSnapshots, priceEvent, priceUsage, resolveBilling, rollUpSubagentSpend, setUnpricedReporter, subtractSpend, topLevelSessionOf };

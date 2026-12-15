@@ -196,7 +196,19 @@ export declare class TodaySpendScanner {
      * session permanently when its log never changes again.
      */
     private readonly coldFailed;
+    /**
+     * Titles folded from a session's log, keyed by id and LOG LENGTH. A title
+     * only changes by an appended `session/title` event, so an unchanged length
+     * can never need a re-walk — and the re-walk is the expensive one:
+     * `foldSessionTitle` scans BACKWARD for the latest title event, so a session
+     * titled at creation (the common case) walks its ENTIRE log before finding
+     * the event at the front. Without this cache every live session's log was
+     * re-materialised and re-walked on every 60-second scan.
+     */
+    private readonly titles;
     constructor(deps: TodaySpendScannerDeps);
+    /** The session's folded display title, cached while its log length is unchanged. */
+    private titleOf;
     /**
      * Remember one cold session's resolution, bounded by
      * {@link COLD_RESOLVE_CACHE_LIMIT}: evicting the oldest entry (instead of

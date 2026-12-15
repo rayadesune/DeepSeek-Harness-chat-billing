@@ -183,6 +183,21 @@ export function useBillingData({
   const openRef = useRef(open)
   openRef.current = open
 
+  // Write-order guards: the session group and the turn-settle effect below both
+  // fetch the same two lines, so a slower OLDER fetch must never overwrite a
+  // newer result. Each store takes a sequence number at fetch start and writes
+  // only while it is still the newest.
+  const spendSeqRef = useRef(0)
+  const delegatedSeqRef = useRef(0)
+  const spendStore = (): (value: DeepSeekSessionSpend) => void => {
+    const seq = ++spendSeqRef.current
+    return (value) => { if (seq === spendSeqRef.current) setSpend(value) }
+  }
+  const delegatedStore = (): (value: DeepSeekDelegatedSpend) => void => {
+    const seq = ++delegatedSeqRef.current
+    return (value) => { if (seq === delegatedSeqRef.current) setDelegated(value) }
+  }
+
   // The session-level group: the two reads whose answer depends on WHICH
   // session is on screen. A switch re-runs only these, so the spinner it starts
   // covers two Remote calls rather than the day's whole-session scan.
@@ -194,10 +209,10 @@ export function useBillingData({
     // nothing to keep, so it stays on the loading render.
     setSessionBusy(spendRef.current !== null)
     void Promise.resolve().then(() => {
-      const sessionSpendRequest = fetchLine(isCurrent, () => getSessionSpend(sessionId), setSpend)
+      const sessionSpendRequest = fetchLine(isCurrent, () => getSessionSpend(sessionId), spendStore())
       // The delegated subtotal completes the conversation amount; the same
       // cached host pass serves it, so it costs no extra scan.
-      const delegatedRequest = fetchLine(isCurrent, () => getDelegatedSpend(sessionId, request > 0), setDelegated)
+      const delegatedRequest = fetchLine(isCurrent, () => getDelegatedSpend(sessionId, request > 0), delegatedStore())
       void Promise.allSettled([sessionSpendRequest, delegatedRequest]).then(() => {
         if (current) setSessionBusy(false)
       })
@@ -287,7 +302,9 @@ export function useBillingData({
       poll()
       start()
     }
-    start()
+    // A page that mounts hidden must not poll: it pays nothing until it is
+    // actually shown (onVisibilityChange then polls once and starts).
+    if (!document.hidden) start()
     document.addEventListener('visibilitychange', onVisibilityChange)
     return () => {
       current = false
@@ -319,8 +336,8 @@ export function useBillingData({
     const timer = setTimeout(() => {
       // Each spend line updates on its own: the slow all-session aggregate
       // does not delay the session line.
-      void fetchLine(isCurrent, () => getSessionSpend(sessionId), setSpend)
-      void fetchLine(isCurrent, () => getDelegatedSpend(sessionId, true), setDelegated)
+      void fetchLine(isCurrent, () => getSessionSpend(sessionId), spendStore())
+      void fetchLine(isCurrent, () => getDelegatedSpend(sessionId, true), delegatedStore())
       void fetchLine(isCurrent, () => getTodaySpend(true), setTodaySpend)
       // The ranking is only refreshed while its panel is open.
       if (openRef.current) void fetchLine(isCurrent, () => getTodaySessionsSpend(true), setSessionsSpend)

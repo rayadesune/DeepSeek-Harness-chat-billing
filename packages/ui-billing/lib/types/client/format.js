@@ -70,6 +70,9 @@ export function formatSpendSignificant(amount, digits = 3) {
  * @returns the compact count, without the label's own ` tok` suffix.
  */
 export function formatTokens(count) {
+    // A malformed counter renders as zero rather than a `NaNK` string.
+    if (!Number.isFinite(count))
+        return '0';
     const scaled = (value) => value >= 100 ? String(Math.round(value)) : String(Math.round(value * 10) / 10);
     if (count < 1_000)
         return String(count);

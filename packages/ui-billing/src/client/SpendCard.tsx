@@ -105,6 +105,17 @@ export function SpendCard({ sessionId, useSession, useProjection, getSessionSpen
   // session's own spend alone.
   const [delegated, setDelegated] = useState<DeepSeekDelegatedSpend | null>(null)
 
+  // Write-order guards: the mount effects and the turn-settle effect below all
+  // write these two lines, so a slower older fetch must never overwrite a
+  // newer result. Each guarded setter takes a sequence number at fetch start
+  // and writes only while it is still the newest.
+  const fallbackSeqRef = useRef(0)
+  const delegatedSeqRef = useRef(0)
+  const guardedSetter = <T,>(seqRef: { current: number }, set: (value: T) => void): ((value: T) => void) => {
+    const seq = ++seqRef.current
+    return (value) => { if (seq === seqRef.current) set(value) }
+  }
+
   // The turn-settled effect below reads whether the projection is composed
   // without subscribing to it: a projection value landing mid-debounce must not
   // re-run that effect and cancel the armed settle read.
@@ -114,11 +125,12 @@ export function SpendCard({ sessionId, useSession, useProjection, getSessionSpen
   useEffect(() => {
     if (projected !== undefined) return
     let current = true
+    const store = guardedSetter(fallbackSeqRef, setFallback)
     void Promise.resolve()
       .then(() => getSessionSpend(sessionId))
       .then(
-        (value) => { if (current) setFallback(value) },
-        () => { if (current) setFallback(null) },
+        (value) => { if (current) store(value) },
+        () => { if (current) store(null) },
       )
     return () => { current = false }
   }, [getSessionSpend, projected, sessionId])
@@ -129,10 +141,11 @@ export function SpendCard({ sessionId, useSession, useProjection, getSessionSpen
   // effect below forces.
   useEffect(() => {
     let current = true
+    const store = guardedSetter(delegatedSeqRef, setDelegated)
     void Promise.resolve()
       .then(() => getDelegatedSpend(sessionId))
       .then(
-        (value) => { if (current) setDelegated(value) },
+        (value) => { if (current) store(value) },
         () => {},
       )
     return () => { current = false }
@@ -155,20 +168,22 @@ export function SpendCard({ sessionId, useSession, useProjection, getSessionSpen
     if (running) return
     let current = true
     const timer = setTimeout(() => {
+      const storeDelegated = guardedSetter(delegatedSeqRef, setDelegated)
       void Promise.resolve()
         .then(() => getDelegatedSpend(sessionId, true))
         .then(
-          (value) => { if (current) setDelegated(value) },
+          (value) => { if (current) storeDelegated(value) },
           () => {},
         )
       // A projection-less assembly is served by the fallback state, which no
       // push updates: re-read it in the same beat (the badge's own settle read
       // of `getSessionSpend` is plain too).
       if (projectedRef.current === undefined) {
+        const storeFallback = guardedSetter(fallbackSeqRef, setFallback)
         void Promise.resolve()
           .then(() => getSessionSpend(sessionId))
           .then(
-            (value) => { if (current) setFallback(value) },
+            (value) => { if (current) storeFallback(value) },
             () => {},
           )
       }

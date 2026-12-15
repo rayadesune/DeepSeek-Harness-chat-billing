@@ -11,12 +11,13 @@
  * @module @rayadesu/dsh-llm-billing/billing
  */
 
-import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import type { DeepSeekSessionSpend, DeepSeekSessionTurnSpends, DeepSeekTodaySpend, DeepSeekTurnSpend, DeepSeekTurnSpendRow } from './types.ts'
 import type { ResolvedBilling } from './pricing.ts'
 import { beijingDayKey, beijingDayRangeOfKey } from './beijing-time.ts'
 import { emptyTodaySpend } from './spend.ts'
-import { BillingFolder } from './fold.ts'
+import { applyBillingEvent, BillingFolder, emptyBillingFoldState } from './fold.ts'
+import type { BillingFoldState } from './fold.ts'
 
 // Re-exported so the package's public surface and its tests keep importing
 // them from this module: the pricing engine, the fold state machine, the
@@ -98,6 +99,73 @@ export function computeSessionSpend(
 }
 
 /**
+ * Incremental whole-session spend, REPLACEMENT-SAFE across read boundaries:
+ * one fold STATE per session, continued over the appended tail, instead of
+ * pricing the tail in a fresh fold and adding the two spends. A fresh fold
+ * forgets the kept `(turn, step)` replacement slot, so a same-step pair whose
+ * earlier sample landed before the cut would be counted twice by an additive
+ * merge (an `assistant/attempt` stream sample plus the `assistant/message` that
+ * replaces it). Continuing the state also carries the latest `request/header`
+ * model across the cut, so a tail `assistant/attempt` is still priced with the
+ * route its request declared.
+ *
+ * The log is append-only and chronological (the same assumption the projection
+ * unit makes), so a spend folded for `events.length - seedLength` own events
+ * stays valid while that count is unchanged, and only the appended tail folds
+ * when it grows; a shorter log (rewritten session) restarts from scratch. The
+ * map is bounded by insertion order, so an unbounded session-id space cannot
+ * grow it without bound.
+ */
+export class SessionSpendCache {
+  private readonly names: ReadonlyMap<string, string>
+  private readonly entries = new Map<SessionId, { count: number; state: BillingFoldState }>()
+
+  /**
+   * @param billing - resolved pricing with peak-hour windows.
+   * @param catalog - model display rows, in presentation order.
+   * @param limit - max sessions kept before the oldest inserted is evicted.
+   */
+  constructor(
+    private readonly billing: ResolvedBilling,
+    catalog: readonly { id: string; name: string }[],
+    private readonly limit = 1024,
+  ) {
+    this.names = new Map(catalog.map(model => [model.id, model.name]))
+  }
+
+  /**
+   * Price one session's complete log, reusing the fold of an unchanged prefix.
+   * @param sessionId - the session whose spend to compute (the cache key).
+   * @param events - the session's complete event log, in seq order.
+   * @param seedLength - fork-inherited prefix length; events below it are never billed.
+   * @returns the session's own billed spend across every day.
+   */
+  compute(sessionId: SessionId, events: readonly SessionEvent[], seedLength: number): DeepSeekSessionSpend {
+    const ownCount = events.length - seedLength
+    const cached = this.entries.get(sessionId)
+    if (cached !== undefined && cached.count === ownCount) {
+      // Re-insert so a hot entry is evicted only after colder ones.
+      this.entries.delete(sessionId)
+      this.entries.set(sessionId, cached)
+      return cached.state.session
+    }
+    // An unchanged prefix continues its fold; anything else (a grown log after
+    // a shrink, a rewritten log) folds the whole own range from empty.
+    const continuing = cached !== undefined && cached.count < ownCount
+    let state = continuing ? cached.state : emptyBillingFoldState(seedLength)
+    for (let index = seedLength + (continuing ? cached.count : 0); index < events.length; index += 1) {
+      state = applyBillingEvent(state, events[index]!, this.billing, this.names)
+    }
+    if (this.entries.size >= this.limit) {
+      const oldest = this.entries.keys().next().value
+      if (oldest !== undefined) this.entries.delete(oldest)
+    }
+    this.entries.set(sessionId, { count: ownCount, state })
+    return state.session
+  }
+}
+
+/**
  * Price one completed Turn's billed usage, identified by its closing
  * assistant message id. The turn's events are those between its `turn/start`
  * and `turn/end` (both matched by the message's own turn coordinate), priced
@@ -172,8 +240,14 @@ export class SessionTurnSpendFolder {
   private readonly catalog: readonly { id: string; name: string }[]
   private readonly rows: DeepSeekTurnSpendRow[] = []
   private ids: string[] = []
-  /** Events of the open Turn, folded with the shared attempt semantics on close. */
-  private events: SessionEvent[] = []
+  /**
+   * The open Turn's running fold. Events fold in as they arrive (a left fold is
+   * associative over order, so this equals folding the buffered list at close),
+   * which keeps one Turn's memory at its message ids instead of its whole event
+   * log: a never-closing agent Turn no longer accumulates every event it ever
+   * saw. Same-step replacement lives in the fold state itself.
+   */
+  private folder: BillingFolder | null = null
   private open = false
   /** Events already fed; a shorter log resets the fold. */
   private cursor = 0
@@ -206,24 +280,22 @@ export class SessionTurnSpendFolder {
       if (event.type === 'turn/start') {
         this.open = true
         this.ids = []
-        this.events = []
+        this.folder = new BillingFolder(this.billing, this.catalog)
         continue
       }
       if (event.type === 'turn/end') {
-        if (this.open) {
-          const folder = new BillingFolder(this.billing, this.catalog)
-          folder.addAll(this.events)
-          const total = folder.fold.session.total
+        if (this.open && this.folder !== null) {
+          const total = this.folder.fold.session.total
           for (const messageId of this.ids) this.rows.push({ messageId, total })
         }
         this.open = false
         this.ids = []
-        this.events = []
+        this.folder = null
         continue
       }
-      if (!this.open) continue
+      if (!this.open || this.folder === null) continue
       if (event.type === 'assistant/message') this.ids.push(event.data.message.id)
-      this.events.push(event)
+      this.folder.add(event)
     }
     this.cursor = events.length
   }
@@ -237,7 +309,7 @@ export class SessionTurnSpendFolder {
   private reset(): void {
     this.rows.length = 0
     this.ids = []
-    this.events = []
+    this.folder = null
     this.open = false
     this.cursor = 0
   }

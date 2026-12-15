@@ -21,12 +21,21 @@ export function emptyBillingFoldState(inheritedEventCount = 0) {
         last: null,
     };
 }
-/** Whether an unknown value looks like a provider usage report. */
+/**
+ * Whether an unknown value looks like a provider usage report. Counters must
+ * be finite and non-negative: a NaN or negative counter would otherwise flow
+ * into the spend totals and poison every figure downstream — a malformed
+ * sample is better reported as no sample at all.
+ */
 function isTokenUsage(value) {
     if (typeof value !== 'object' || value === null)
         return false;
     const candidate = value;
-    return typeof candidate.inputTokens === 'number' && typeof candidate.outputTokens === 'number';
+    const countable = (field) => field === undefined || (typeof field === 'number' && Number.isFinite(field) && field >= 0);
+    return typeof candidate.inputTokens === 'number' && Number.isFinite(candidate.inputTokens) && candidate.inputTokens >= 0
+        && typeof candidate.outputTokens === 'number' && Number.isFinite(candidate.outputTokens) && candidate.outputTokens >= 0
+        && countable(candidate.cacheReadTokens)
+        && countable(candidate.cacheWriteTokens);
 }
 /**
  * The last `usage` sample embedded in an event's stream, if any. `assistant/

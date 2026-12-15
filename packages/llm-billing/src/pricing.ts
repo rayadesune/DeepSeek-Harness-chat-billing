@@ -272,6 +272,22 @@ const UNPRICED_WARN_LIMIT = 64
 const reportedUnpricedModels = new Set<string>()
 
 /**
+ * Where {@link reportUnpricedModel} sends its one-per-model diagnostic. The
+ * default writes to the console (this module owns no Context), and the host
+ * plugin swaps it for `ctx.logger.warn` at apply time so the warning lands in
+ * the host's own log sink like every other dsh diagnostic.
+ */
+export type UnpricedReporter = (model: string) => void
+let unpricedReporter: UnpricedReporter = (model) => {
+  console.warn(`[llm-billing] no pricing row for model "${model}" — its usage is NOT billed; add its row under billing.models to price it`)
+}
+
+/** Replace the unpriced-model diagnostic sink (the host wires its logger here). */
+export function setUnpricedReporter(reporter: UnpricedReporter): void {
+  unpricedReporter = reporter
+}
+
+/**
  * Report a model carrying no rate row, at most once per id (and at most
  * {@link UNPRICED_WARN_LIMIT} ids per process). Every figure reads as zero when
  * the upstream model is unknown, which looks exactly like "no usage" rather
@@ -286,7 +302,7 @@ const reportedUnpricedModels = new Set<string>()
 export function reportUnpricedModel(model: string): void {
   if (reportedUnpricedModels.has(model) || reportedUnpricedModels.size >= UNPRICED_WARN_LIMIT) return
   reportedUnpricedModels.add(model)
-  console.warn(`[llm-billing] no pricing row for model "${model}" — its usage is NOT billed; add its row under billing.models to price it`)
+  unpricedReporter(model)
 }
 
 /**

@@ -140,6 +140,13 @@ export function usageTokens(usage) {
 const UNPRICED_WARN_LIMIT = 64;
 /** Model ids already reported, so a long-running host logs each one once. */
 const reportedUnpricedModels = new Set();
+let unpricedReporter = (model) => {
+    console.warn(`[llm-billing] no pricing row for model "${model}" — its usage is NOT billed; add its row under billing.models to price it`);
+};
+/** Replace the unpriced-model diagnostic sink (the host wires its logger here). */
+export function setUnpricedReporter(reporter) {
+    unpricedReporter = reporter;
+}
 /**
  * Report a model carrying no rate row, at most once per id (and at most
  * {@link UNPRICED_WARN_LIMIT} ids per process). Every figure reads as zero when
@@ -156,7 +163,7 @@ export function reportUnpricedModel(model) {
     if (reportedUnpricedModels.has(model) || reportedUnpricedModels.size >= UNPRICED_WARN_LIMIT)
         return;
     reportedUnpricedModels.add(model);
-    console.warn(`[llm-billing] no pricing row for model "${model}" — its usage is NOT billed; add its row under billing.models to price it`);
+    unpricedReporter(model);
 }
 /**
  * Price one provider-reported usage sample for one model at the rates of the

@@ -31,14 +31,14 @@ import type {} from '@deepseek-ai/dsh-session-persistence'
 import { DeepSeekBalanceGateway, fetchDeepSeekBalance } from './balance.ts'
 import {
   beijingDayKey,
-  computeSessionSpend,
   computeTurnSpend,
   DEFAULT_MODEL_PRICING,
   DEFAULT_PEAK_HOURS,
   forkBoundaryOf,
-  mergeTodaySpend,
   resolveBilling,
+  SessionSpendCache,
   SessionTurnSpendFolder,
+  setUnpricedReporter,
 } from './billing.ts'
 import type { BillingConfig, BillingConfigModel, ResolvedBilling } from './billing.ts'
 import type { DeepSeekBalance, DeepSeekDelegatedSpend, DeepSeekSessionSpend, DeepSeekSessionTurnSpends, DeepSeekTodaySessionsSpend, DeepSeekTodaySpend, DeepSeekTurnSpend } from './types.ts'
@@ -70,7 +70,9 @@ export {
   priceEvent,
   priceUsage,
   resolveBilling,
+  SessionSpendCache,
   SessionTurnSpendFolder,
+  setUnpricedReporter,
   SpendAccumulator,
   subtractSpend,
   V4_PRO_ROUTE_SWITCH_AT,
@@ -346,7 +348,11 @@ function assertUsableApiKey(raw: string, pkg: string, ref: string): string {
 async function resolveApiKey(ctx: Context, apiKeyRef: ReturnType<typeof credentialRef>): Promise<string> {
   const credentials = ctx.get('credentials')
   if (credentials !== undefined) {
-    const hit = await credentials.resolve(apiKeyRef)
+    // A lookup failure is its own diagnosis (the seam is unreachable), not a
+    // blank key — wrap it so callers see `LlmError` on every failure path here.
+    const hit = await credentials.resolve(apiKeyRef).catch((error: unknown): never => {
+      throw LlmError.fromFailure({ message: `llm-billing: credential lookup for ${apiKeyRef} failed`, code: 'TRANSPORT' }, { cause: error })
+    })
     if (hit !== undefined) return assertUsableApiKey(hit.value, 'llm-billing', apiKeyRef)
   } else {
     const ambient = launchEnvironmentOf(ctx).get(apiKeyRef)
@@ -361,40 +367,25 @@ async function resolveApiKey(ctx: Context, apiKeyRef: ReturnType<typeof credenti
 }
 
 /**
- * Per-session incremental spend loader: a session log is append-only and
- * chronological (the same assumption the projection unit makes), so a spend
- * computed for `count` EVENTS OF THE SESSION'S OWN WORK (the log minus its
- * inherited fork prefix) stays valid while the log length is unchanged, and
- * only the appended tail needs pricing when it grows. A forked child's
- * inherited prefix (`seq < seedLength`) is priced only in its source
- * session; the cache is bounded (see {@link evictOldest}), so an unbounded
- * session-id space cannot grow it without bound.
+ * Per-session incremental spend loader over {@link SessionSpendCache}: a
+ * session log is append-only and chronological (the same assumption the
+ * projection unit makes), so the fold state priced for `count` EVENTS OF THE
+ * SESSION'S OWN WORK (the log minus its inherited fork prefix) stays valid
+ * while the log length is unchanged, and only the appended tail folds when it
+ * grows. The fold STATE is what is cached — not the resulting spend — so a
+ * same-step sample pair straddling the cut still replaces rather than adds
+ * (see `SessionSpendCache`'s note). A forked child's inherited prefix
+ * (`seq < seedLength`) is priced only in its source session; the cache is
+ * bounded, so an unbounded session-id space cannot grow it without bound.
  */
 function createSessionSpendFetcher(
   ctx: Context,
   facts: ResolvedFacts,
 ): (sessionId: SessionId) => Promise<DeepSeekSessionSpend> {
-  const sessionSpendCache = new Map<SessionId, { count: number; spend: DeepSeekSessionSpend }>()
+  const cache = new SessionSpendCache(facts.billing, facts.catalog, SESSION_SPEND_CACHE_LIMIT)
   return async (sessionId: SessionId): Promise<DeepSeekSessionSpend> => {
     const { events, seedLength } = await sessionEvents(ctx, sessionId)
-    const ownCount = events.length - seedLength
-    const cached = sessionSpendCache.get(sessionId)
-    if (cached !== undefined && cached.count === ownCount) {
-      // LRU touch: re-insert so the entry is evicted only after fresher ones.
-      sessionSpendCache.delete(sessionId)
-      sessionSpendCache.set(sessionId, cached)
-      return cached.spend
-    }
-    if (cached !== undefined && cached.count < ownCount) {
-      const spend = mergeTodaySpend(cached.spend, computeSessionSpend(events.slice(seedLength + cached.count), facts.billing, facts.catalog))
-      evictOldest(sessionSpendCache, SESSION_SPEND_CACHE_LIMIT)
-      sessionSpendCache.set(sessionId, { count: ownCount, spend })
-      return spend
-    }
-    const spend = computeSessionSpend(events, facts.billing, facts.catalog, seedLength)
-    evictOldest(sessionSpendCache, SESSION_SPEND_CACHE_LIMIT)
-    sessionSpendCache.set(sessionId, { count: ownCount, spend })
-    return spend
+    return cache.compute(sessionId, events, seedLength)
   }
 }
 
@@ -565,6 +556,11 @@ function createBalanceFetcher(ctx: Context, facts: ResolvedFacts): (force?: bool
  */
 export function apply(ctx: Context, config: Config): void {
   const facts = resolveFacts(ctx, config)
+  // The once-per-model "no pricing row" diagnostic belongs in the host's log
+  // sink like every other dsh diagnostic (the pricing module owns no Context).
+  setUnpricedReporter((model) => {
+    ctx.logger.warn(`llm-billing: no pricing row for model "${model}" — its usage is NOT billed; add its row under billing.models to price it`)
+  })
   // One unit instance per plugin config, registered as early as the registry
   // exists (and again on the first session created, in case the registry is
   // composed after this plugin): DSH's write-behind then checkpoints a

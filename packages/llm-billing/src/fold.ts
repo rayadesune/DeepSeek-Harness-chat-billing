@@ -75,11 +75,21 @@ interface StructuralEvent {
   readonly data?: unknown
 }
 
-/** Whether an unknown value looks like a provider usage report. */
+/**
+ * Whether an unknown value looks like a provider usage report. Counters must
+ * be finite and non-negative: a NaN or negative counter would otherwise flow
+ * into the spend totals and poison every figure downstream — a malformed
+ * sample is better reported as no sample at all.
+ */
 function isTokenUsage(value: unknown): value is TokenUsage {
   if (typeof value !== 'object' || value === null) return false
-  const candidate = value as { inputTokens?: unknown; outputTokens?: unknown }
-  return typeof candidate.inputTokens === 'number' && typeof candidate.outputTokens === 'number'
+  const candidate = value as { inputTokens?: unknown; outputTokens?: unknown; cacheReadTokens?: unknown; cacheWriteTokens?: unknown }
+  const countable = (field: unknown): boolean =>
+    field === undefined || (typeof field === 'number' && Number.isFinite(field) && field >= 0)
+  return typeof candidate.inputTokens === 'number' && Number.isFinite(candidate.inputTokens) && candidate.inputTokens >= 0
+    && typeof candidate.outputTokens === 'number' && Number.isFinite(candidate.outputTokens) && candidate.outputTokens >= 0
+    && countable(candidate.cacheReadTokens)
+    && countable(candidate.cacheWriteTokens)
 }
 
 /**

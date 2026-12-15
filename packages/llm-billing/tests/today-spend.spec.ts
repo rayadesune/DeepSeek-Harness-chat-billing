@@ -301,7 +301,7 @@ describe('TodaySpendScanner events path', () => {
     expect(inspect).toHaveBeenCalledTimes(2)
   })
 
-  it('truncates at the event cap and remembers nothing from the partial pass', async () => {
+  it('truncates at the event cap, reports no partial session, and remembers nothing', async () => {
     const warn = vi.fn()
     const inspect = vi.fn(async () => ({
       meta: {},
@@ -318,10 +318,14 @@ describe('TodaySpendScanner events path', () => {
       logger: { warn },
     }))
     const spend = await scanner.scan(DAY_KEY)
-    expect(spend.models[0]?.cacheHitInputTokens).toBe(3_000_000)
+    // The truncated session's PARTIAL fold is reported nowhere: a half-priced
+    // figure would read as authoritative beside whole ones (and the aggregate
+    // stays the sum of the rows). The warning is what says the pass was cut.
+    expect(spend.total).toBe(0)
+    expect(spend.models).toEqual([])
     expect(warn).toHaveBeenCalled()
-    // The partial fold is not remembered under the revision: the next scan
-    // re-reads rather than adopting a half-priced session.
+    // The partial fold is not remembered under the revision either: the next
+    // scan re-reads rather than adopting a half-priced session.
     await scanner.scan(DAY_KEY)
     expect(inspect).toHaveBeenCalledTimes(2)
   })

@@ -61,6 +61,8 @@ import { liveSessionEvents, persistenceInspect, persistenceListSnapshots } from 
 export * from "./session-lineage.js";
 export * from "./persistence.js";
 export * from "./cache.js";
+/** Max sessions whose folded title is remembered before eviction. */
+const TITLE_CACHE_LIMIT = 1024;
 /**
  * Bounded-map eviction: drop the oldest inserted entry once `size` reached
  * `limit`. Evicting one entry (instead of clearing) keeps the other sessions'
@@ -145,8 +147,28 @@ export class TodaySpendScanner {
      * session permanently when its log never changes again.
      */
     coldFailed = new Map();
+    /**
+     * Titles folded from a session's log, keyed by id and LOG LENGTH. A title
+     * only changes by an appended `session/title` event, so an unchanged length
+     * can never need a re-walk — and the re-walk is the expensive one:
+     * `foldSessionTitle` scans BACKWARD for the latest title event, so a session
+     * titled at creation (the common case) walks its ENTIRE log before finding
+     * the event at the front. Without this cache every live session's log was
+     * re-materialised and re-walked on every 60-second scan.
+     */
+    titles = new Map();
     constructor(deps) {
         this.deps = deps;
+    }
+    /** The session's folded display title, cached while its log length is unchanged. */
+    titleOf(id, events) {
+        const cached = this.titles.get(id);
+        if (cached !== undefined && cached.count === events.length)
+            return cached.title;
+        const title = foldSessionTitle(events);
+        evictOldest(this.titles, TITLE_CACHE_LIMIT);
+        this.titles.set(id, { count: events.length, title });
+        return title;
     }
     /**
      * Remember one cold session's resolution, bounded by
@@ -242,7 +264,7 @@ export class TodaySpendScanner {
             const read = await persistenceInspect(persistenceService, header.id);
             return {
                 fold: foldOwnBilling(this.deps.unit, read.events, read.seedLength),
-                title: foldSessionTitle(read.events),
+                title: this.titleOf(header.id, read.events),
             };
         }
         catch (error) {
@@ -372,8 +394,15 @@ export class TodaySpendScanner {
                 folder.add(event);
             }
             const fold = folder.fold;
-            const title = foldSessionTitle(events);
-            onSession(id, fold, title, lineage);
+            const title = this.titleOf(id, events);
+            // A MAXED pass folded this log only PARTIALLY: its figure is an
+            // undercount that would read as authoritative beside whole ones, so the
+            // truncated session contributes nothing to the aggregate and the ranking
+            // (the truncation warning says the result is partial) — and since the
+            // caller skips `rememberCold` on a truncated pass, the next pass
+            // re-reads and reports this session whole.
+            if (!truncated)
+                onSession(id, fold, title, lineage);
             return { fold, title };
         };
         if (sessions !== undefined) {
@@ -474,7 +503,7 @@ export class TodaySpendScanner {
                     // The eager cell carries no title; fold it from the live log for
                     // every live session, not just today's payers, so a parent that
                     // delegated but priced nothing itself still titles its merged row.
-                    const title = foldSessionTitle(liveSessionEvents(session));
+                    const title = this.titleOf(session.id, liveSessionEvents(session));
                     titles.set(session.id, title);
                     if (state === undefined)
                         continue;
